@@ -5,6 +5,11 @@ services:
       - .env
     environment:
       PORT: 8080
+      DATABASE_PATH: /app/data/fieldmap.sqlite
     ports:
       - "8080:8080"
+    volumes:
+      - fieldmap-data:/app/data
     restart: unless-stopped
+volumes:
+  fieldmap-data:
