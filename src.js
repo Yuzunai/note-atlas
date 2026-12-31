@@ -12,7 +12,25 @@ app.innerHTML = `<header><div class="brand"><span class="logo">送</span><div><b
 <div class="modal hidden" id="modal"><div class="sheet"><div class="sheet-title"><div><h2 id="modal-heading">标注内容</h2><p id="modal-subtitle">自定义文字、颜色和备注</p></div><button id="close" aria-label="关闭">×</button></div><label>地图上显示的文字<input id="title" placeholder="例如：小区东门、3号楼、好送" maxlength="48"></label><label>备注<textarea id="note" placeholder="门禁、楼层、电梯、送达经验等" rows="3" maxlength="400"></textarea></label><div class="colors"><span>标注颜色</span><div id="palette"></div></div><div class="modal-actions"><button class="delete hidden" id="delete">删除标注</button><button class="save" id="save">保存标注</button></div></div></div>
 <div class="modal hidden" id="palette-editor-modal"><div class="sheet palette-editor-sheet"><div class="sheet-title"><div><h2>编辑常用颜色</h2><p>修改后会更新标注颜色选项</p></div><button id="palette-editor-close" aria-label="关闭">×</button></div><div class="palette-editor-grid" id="palette-editor-grid"></div><div class="modal-actions palette-editor-actions"><button class="delete" id="palette-reset">恢复初始色</button><button class="export" id="palette-cancel">取消</button><button class="save" id="palette-save">保存颜色</button></div></div></div>
 <div class="modal hidden" id="help-modal"><div class="sheet"><div class="sheet-title"><h2>怎么用</h2><button id="help-close">×</button></div><p class="help-copy">地点：点地图放置文字标记，可拖动调整。区域和楼栋：逐点勾勒边界，点“完成”后填写文字、颜色和备注。点已有标记可以编辑或删除。</p><p class="help-copy">地图和地址搜索需要联网。标注保存在当前设备浏览器中；导入/导出支持 GeoJSON 与 KML 点和区域。</p></div></div>
-<div class="auth-overlay hidden" id="auth-overlay"><form class="auth-card" id="auth-form"><button class="auth-dismiss" id="auth-dismiss" type="button" aria-label="关闭">×</button><div class="auth-mark">送</div><h2 id="auth-heading">登录送单地图</h2><p>登录后，同一账号的标注可在多台设备间同步</p><label>账号<input id="auth-username" name="username" autocomplete="username" minlength="3" maxlength="32" required></label><label>密码<input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label><label class="hidden" id="invitation-label">邀请码<input id="auth-invitation" name="invitationCode" autocomplete="off"></label><div class="auth-message" id="auth-message"></div><button class="save auth-submit" id="auth-submit" type="submit">登录</button><button class="auth-switch" id="auth-switch" type="button">没有账号？创建账号</button></form></div>`;
+<div class="auth-overlay hidden" id="auth-overlay">
+<form class="auth-card" id="auth-form">
+<button class="auth-dismiss" id="auth-dismiss" type="button" aria-label="关闭">×</button><div class="auth-mark">送</div>
+<h2>登录送单地图</h2><p>登录后，同一账号的标注可在多台设备间同步</p>
+<label>账号<input id="auth-username" name="username" autocomplete="username" minlength="3" maxlength="32" required></label>
+<label>密码<input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+<div class="auth-message" id="auth-message"></div><button class="save auth-submit" type="submit">登录</button>
+<button class="auth-switch" type="button" data-auth-mode="register">没有账号？使用邀请码注册</button>
+</form>
+<form class="auth-card hidden" id="register-form">
+<button class="auth-dismiss" type="button" aria-label="关闭">×</button><div class="auth-mark">送</div>
+<h2>创建账号</h2><p>使用邀请码注册送单地图</p>
+<label>账号<input name="username" autocomplete="username" minlength="3" maxlength="32" required></label>
+<label>密码<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<label>确认密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<label>邀请码<input name="invitationCode" autocomplete="off" required></label>
+<div class="auth-message" id="register-message"></div><button class="save auth-submit" type="submit">创建账号</button>
+<button class="auth-switch" type="button" data-auth-mode="login">已有账号？返回登录</button>
+</form></div>`;
 
 const savedDefaultColor = localStorage.getItem('fieldmap-default-color');
 let map, AMap, data, mode = 'point', selectedColor = /^#[0-9a-f]{6}$/i.test(savedDefaultColor || '') ? savedDefaultColor : COLORS[0], editing = -1, overlays = [], broadcastOverlays = [], broadcastData = [], preview = null, vertices = [];
@@ -41,12 +59,49 @@ function forgetSession() { clearTimeout(sessionRefreshTimer); currentUser = null
 function scheduleSessionRefresh(delay = SESSION_REFRESH_INTERVAL) { clearTimeout(sessionRefreshTimer); sessionRefreshTimer = setTimeout(async () => { if (!currentUser) return; try { await apiRequest('/api/auth/refresh', 'POST'); scheduleSessionRefresh(); } catch (error) { if (error.message.includes('登录已失效')) forgetSession(); else scheduleSessionRefresh(5 * 60 * 1000); } }, delay); }
 async function restoreSession() { try { const result = await apiRequest('/api/auth/refresh', 'POST'); await activateSession(result); } catch { forgetSession(); await loadPublicMap(); } }
 async function loadPublicMap() { try { const result = await apiRequest('/api/public-map', 'GET', undefined, ''); broadcastData = ensureItems(result.broadcastAnnotations || []); lastBroadcastUpdate = result.broadcastUpdatedAt || 0; render(); } catch {} }
-function showAuthError(message) { $('#auth-message').textContent = message; }
-function setAuthMode(next) { authMode = next; $('#auth-heading').textContent = next === 'register' ? '邀请码注册送单地图' : '登录送单地图'; $('#auth-submit').textContent = next === 'register' ? '创建账号并登录' : '登录'; $('#auth-switch').textContent = next === 'register' ? '已有账号？返回登录' : '没有账号？使用邀请码注册'; $('#auth-password').autocomplete = next === 'register' ? 'new-password' : 'current-password'; $('#invitation-label').classList.toggle('hidden', next !== 'register'); $('#auth-invitation').required = next === 'register'; showAuthError(''); }
-$('#auth-switch').onclick = () => setAuthMode(authMode === 'login' ? 'register' : 'login');
-$('#auth-dismiss').onclick = () => $('#auth-overlay').classList.add('hidden');
-$('#auth-overlay').onclick = event => { if (event.target === $('#auth-overlay')) $('#auth-overlay').classList.add('hidden'); };
-$('#auth-form').onsubmit = async event => { event.preventDefault(); const username = $('#auth-username').value.trim(), password = $('#auth-password').value, invitationCode = $('#auth-invitation').value.trim(); $('#auth-submit').disabled = true; showAuthError(''); try { const result = await apiRequest(`/api/auth/${authMode}`, 'POST', { username, password, invitationCode }, ''); await activateSession(result); } catch (error) { if (error.message.includes('登录已失效')) forgetSession(); $('#auth-overlay').classList.remove('hidden'); showAuthError(error.message); } finally { $('#auth-submit').disabled = false; } };
+function showAuthError(message) {
+  $(authMode === 'register' ? '#register-message' : '#auth-message').textContent = message;
+}
+function setAuthMode(next) {
+  authMode = next;
+  $('#auth-form').classList.toggle('hidden', next !== 'login');
+  $('#register-form').classList.toggle('hidden', next !== 'register');
+  $('#auth-message').textContent = '';
+  $('#register-message').textContent = '';
+}
+document.querySelectorAll('[data-auth-mode]').forEach(button => {
+  button.onclick = () => setAuthMode(button.dataset.authMode);
+});
+document.querySelectorAll('.auth-dismiss').forEach(button => {
+  button.onclick = () => $('#auth-overlay').classList.add('hidden');
+});
+async function submitAuth(event, mode) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fields = new FormData(form);
+  const username = fields.get('username').trim(), password = fields.get('password');
+  showAuthError('');
+  if (mode === 'register' && password !== fields.get('confirmPassword')) {
+    showAuthError('两次输入的密码不一致');
+    return;
+  }
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    const body = { username, password };
+    if (mode === 'register') body.invitationCode = fields.get('invitationCode').trim();
+    const result = await apiRequest(`/api/auth/${mode}`, 'POST', body, '');
+    await activateSession(result);
+    form.reset();
+  } catch (error) {
+    if (error.message.includes('登录已失效')) forgetSession();
+    $('#auth-overlay').classList.remove('hidden');
+    showAuthError(error.message);
+  } finally { button.disabled = false; }
+}
+$('#auth-form').onsubmit = event => submitAuth(event, 'login');
+$('#register-form').onsubmit = event => submitAuth(event, 'register');
+
 $('#main-logout').onclick = async () => { $('#main-logout').disabled = true; try { await apiRequest('/api/auth/logout', 'POST'); clearTimeout(syncTimer); syncTimer = null; forgetSession(); } catch (error) { status(`退出失败：${error.message}`); } finally { $('#main-logout').disabled = false; } };
 function status(text, good = false) { $('#status').innerHTML = `<i class="${good ? 'green' : ''}"></i>${text}`; }
 function loadAMap(key) { return new Promise((resolve, reject) => { window._AMapSecurityConfig = { serviceHost: `${location.origin}/_AMapService` }; const script = document.createElement('script'); script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`; script.onload = () => resolve(window.AMap); script.onerror = () => reject(new Error('高德地图加载失败，请检查网络、Key 和平台设置')); document.head.append(script); }); }

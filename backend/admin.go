@@ -412,14 +412,14 @@ func deleteRevokedInvite(w http.ResponseWriter, code string) {
 		writeJSON(w, 400, map[string]string{"error": "邀请码格式错误"})
 		return
 	}
-	result, err := db.Exec("DELETE FROM invite_codes WHERE code=? AND revoked=1", code)
+	result, err := db.Exec("DELETE FROM invite_codes WHERE code=? AND (revoked=1 OR (expires_at>0 AND expires_at<=?) OR (max_uses>0 AND used_count>=max_uses))", code, time.Now().UnixMilli())
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "删除邀请码失败"})
 		return
 	}
 	count, _ := result.RowsAffected()
 	if count == 0 {
-		writeJSON(w, 404, map[string]string{"error": "邀请码不存在或尚未撤销"})
+		writeJSON(w, 404, map[string]string{"error": "邀请码不存在或仍然有效"})
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})

@@ -270,7 +270,7 @@ func register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key == "admin" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "admin 是系统保留账号"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "注册失败，请检查填写的信息"})
 		return
 	}
 	if strings.TrimSpace(req.InvitationCode) == "" {
@@ -347,7 +347,7 @@ func login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key == "admin" {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "admin 账号只能登录管理后台"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
 		return
 	}
 	var found user

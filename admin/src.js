@@ -107,8 +107,8 @@ async function loadInvites() {
     <td><code>${esc(item.code)}</code><button class="copy" data-copy="${esc(item.code)}">复制</button></td>
     <td>${item.usedCount} / ${item.maxUses === 0 ? '不限' : item.maxUses}</td>
     <td>${esc(date(item.expiresAt))}</td>
-    <td><span class="pill ${item.revoked || (item.expiresAt && item.expiresAt < Date.now()) || (item.maxUses && item.usedCount >= item.maxUses) ? 'off' : 'on'}">${item.revoked ? '已撤销' : '可用'}</span></td>
-    <td>${item.revoked ? `<button class="danger" data-delete-invite="${esc(item.code)}">删除</button>` : `<button data-revoke="${esc(item.code)}">撤销</button>`}</td>
+    <td><span class="pill ${item.revoked || (item.expiresAt && item.expiresAt < Date.now()) || (item.maxUses && item.usedCount >= item.maxUses) ? 'off' : 'on'}">${item.revoked ? '撤销' : item.expiresAt && item.expiresAt < Date.now() ? '过期' : item.maxUses && item.usedCount >= item.maxUses ? '用尽' : '可用'}</span></td>
+    <td>${item.revoked || (item.expiresAt && item.expiresAt < Date.now()) || (item.maxUses && item.usedCount >= item.maxUses) ? `<button class="danger" data-delete-invite="${esc(item.code)}">删除</button>` : `<button data-revoke="${esc(item.code)}">撤销</button>`}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="empty">还没有邀请码</td></tr>';
 }
 
@@ -156,7 +156,7 @@ document.querySelector('#invite-list').onclick = async event => {
   }
   const remove = event.target.closest('[data-delete-invite]');
   if (remove) {
-    if (!confirm('永久删除这个已撤销的邀请码？')) return;
+    if (!confirm('永久删除这个已失效的邀请码？')) return;
     try {
       await api(`/api/admin/invites/${encodeURIComponent(remove.dataset.deleteInvite)}/purge`, 'DELETE');
       await loadInvites();

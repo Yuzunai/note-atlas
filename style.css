@@ -29,3 +29,5 @@ header{position:relative}.default-color-button{position:absolute;right:151px;top
 #publish-map[hidden],#submit-broadcast[hidden],#cancel-broadcast[hidden]{display:none}
 .list-toolbar>div{display:flex;gap:6px;align-items:center}
 .broadcast-select{width:18px;height:18px;flex-shrink:0;accent-color:#527c5f;cursor:pointer}
+
+.auth-overlay .auth-card.hidden{display:none!important}
