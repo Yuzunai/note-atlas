@@ -64,6 +64,7 @@ docker run --rm -p 8080:8080 \
 - `POST /api/auth/refresh`
 - `GET /api/auth/me`
 - `POST /api/auth/logout`
+- `GET /api/public-map`（无需登录，只返回管理员广播标注）
 - `POST /api/admin/auth/login`
 - `POST /api/admin/auth/refresh`
 - `POST /api/admin/auth/logout`
@@ -76,3 +77,5 @@ docker run --rm -p 8080:8080 \
 登录成功后，后端通过 `HttpOnly` Cookie 保存会话令牌；前端不会把令牌保存在 `localStorage`。Cookie 默认有效 30 天，应用启动时和每 12 小时调用 `POST /api/auth/refresh` 延长会话。刷新接口也接受旧版 `Authorization: Bearer <token>`，首次访问时会将旧令牌迁移到 Cookie。
 
 主应用拒绝 `admin` 账号登录，只使用 `fieldmap_session` 普通会话 Cookie。管理后台使用独立的 `fieldmap_admin_session` Cookie（限定 `/api/admin` 路径），并只接受 `/api/admin/auth/*` 会话；在管理后台退出不会退出主应用，主应用退出也不会退出管理后台。
+
+未登录的访客可以打开地图浏览管理员广播标注，但不能创建、编辑、拖动、导入或删除标注；登录后才可编辑个人标注并同步。

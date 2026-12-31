@@ -22,3 +22,6 @@ header{position:relative}.default-color-button{position:absolute;right:151px;top
 @media(max-width:700px){.auth-card{padding:22px 19px 18px}.auth-card h2{font-size:18px}.auth-card input{height:44px}.sync{max-width:125px}}
 .logout{border:1px solid #e1e9e2;border-radius:18px;background:#fff;color:#587f63;padding:8px 12px;font-size:11px;white-space:nowrap}.logout.hidden{display:none}@media(max-width:700px){.logout{padding:8px 9px;font-size:10px}}
 .header-actions .default-color-button{position:static;transform:none;flex:none}
+.auth-card label.hidden{display:none}
+.auth-card{position:relative}.auth-dismiss{position:absolute;top:12px;right:14px;border:0;background:transparent;color:#819087;font-size:24px;line-height:1;cursor:pointer}.tools button:disabled,#import:disabled,#edit-default-color:disabled,#draw-palette button:disabled,#palette button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.custom-pin.readonly-pin{cursor:default}

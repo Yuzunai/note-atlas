@@ -35,7 +35,7 @@ app.innerHTML = `
       <div class="table-wrap"><table><thead><tr><th>账号</th><th>角色</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead><tbody id="user-list"></tbody></table></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><div><h2>广播地图标注</h2><p>保存后，所有登录用户会在地图上看到这些标注。标注以虚线样式显示。</p></div></div>
+      <div class="panel-head"><div><h2>广播地图标注</h2><p>保存后，所有打开地图的人都能浏览这些标注。标注以虚线样式显示。</p></div></div>
       <div class="broadcast-tools"><button class="quiet" id="load-local">导入本机标注</button><button class="quiet" id="load-broadcast">读取当前广播</button><span id="broadcast-status"></span></div>
       <label class="json-label">标注 JSON 数组<textarea id="broadcast-json" spellcheck="false" rows="12" placeholder='[{"id":"...","type":"point","title":"...","latlng":[31.0,121.5],"color":"#25865b"}]'></textarea></label>
       <div class="actions"><button class="danger" id="clear-broadcast">清空广播</button><button class="primary" id="save-broadcast">保存并广播</button></div>

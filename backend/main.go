@@ -158,6 +158,15 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"key": amapKey})
 		return
 	}
+	if r.URL.Path == "/api/public-map" && r.Method == http.MethodGet {
+		annotations, updatedAt, _, err := readBroadcastAnnotations()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "读取公开标注失败"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"broadcastAnnotations": annotations, "broadcastUpdatedAt": updatedAt})
+		return
+	}
 	switch r.URL.Path {
 	case "/api/admin/auth/login":
 		if r.Method == http.MethodPost {
