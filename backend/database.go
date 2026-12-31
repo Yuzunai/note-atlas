@@ -64,6 +64,16 @@ func openDatabase() error {
 
 func openMariaDB() error {
 	dbDriver = "mysql"
+	if err := connectMariaDB(); err != nil {
+		return err
+	}
+	if err := initializeMariaDBSchema(db); err != nil {
+		return err
+	}
+	return importSQLiteOnce(db)
+}
+
+func connectMariaDB() error {
 	port := envOr("DB_PORT", "3306")
 	cfg := mysql.Config{
 		User:                 envOr("DB_USER", "fieldmap_app"),
@@ -94,10 +104,7 @@ func openMariaDB() error {
 		case <-time.After(time.Second):
 		}
 	}
-	if err = initializeMariaDBSchema(db); err != nil {
-		return err
-	}
-	return importSQLiteOnce(db)
+	return nil
 }
 
 func initializeSQLiteSchema(database *sql.DB) error {

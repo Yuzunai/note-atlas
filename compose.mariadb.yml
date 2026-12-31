@@ -1,0 +1,38 @@
+services:
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE: ${DB_NAME:-fieldmap}
+      MARIADB_USER: ${DB_USER:-fieldmap_app}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - fieldmap-mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  fieldmap:
+    environment:
+      DATABASE_DRIVER: mariadb
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-fieldmap}
+      DB_USER: ${DB_USER:-fieldmap_app}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      SQLITE_IMPORT_PATH: /app/import/fieldmap.sqlite
+      SQLITE_LEGACY_PATH: /app/legacy-sqlite/fieldmap.sqlite
+    volumes:
+      - ./data:/app/import:ro
+      - fieldmap-data:/app/legacy-sqlite:ro
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+volumes:
+  fieldmap-mariadb:
+  fieldmap-data:

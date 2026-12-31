@@ -67,6 +67,12 @@ type mapResponse struct {
 
 func main() {
 	configDir = loadDotEnv()
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		if err := migrate(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	amapKey = os.Getenv("AMAP_KEY")
 	amapSecurityCode = os.Getenv("AMAP_SECURITY_CODE")
 	adminPassword = loadAdminPassword()

@@ -1,0 +1,7 @@
+services:
+  fieldmap:
+    environment:
+      DATABASE_DRIVER: sqlite
+      DATABASE_PATH: /app/data/fieldmap.sqlite
+    volumes:
+      - ./data:/app/data

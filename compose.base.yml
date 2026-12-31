@@ -1,0 +1,24 @@
+services:
+  fieldmap:
+    build: .
+    env_file:
+      - .env
+    environment:
+      PORT: 8080
+      ADMIN_PASSWORD_FILE: /app/secrets/admin-password
+    ports:
+      - "8080:8080"
+    volumes:
+      - fieldmap-admin-secret:/app/secrets
+    restart: unless-stopped
+
+  admin:
+    build: ./admin
+    ports:
+      - "8081:80"
+    depends_on:
+      - fieldmap
+    restart: unless-stopped
+
+volumes:
+  fieldmap-admin-secret:
