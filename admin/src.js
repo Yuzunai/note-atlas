@@ -1,7 +1,7 @@
 import './style.css';
 
 const app = document.querySelector('#app');
-const state = { user: null, users: [], invites: [], broadcast: [] };
+const state = { user: null, users: [], invites: [] };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 app.innerHTML = `
@@ -33,12 +33,6 @@ app.innerHTML = `
     <section class="panel">
       <div class="panel-head"><div><h2>账号管理</h2><p>顶级管理员可以调整管理员身份；普通管理员不能管理其他管理员。</p></div><button class="quiet" id="reload-users">刷新</button></div>
       <div class="table-wrap"><table><thead><tr><th>账号</th><th>角色</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead><tbody id="user-list"></tbody></table></div>
-    </section>
-    <section class="panel">
-      <div class="panel-head"><div><h2>广播地图标注</h2><p>保存后，所有打开地图的人都能浏览这些标注。标注以虚线样式显示。</p></div></div>
-      <div class="broadcast-tools"><button class="quiet" id="load-local">导入本机标注</button><button class="quiet" id="load-broadcast">读取当前广播</button><span id="broadcast-status"></span></div>
-      <label class="json-label">标注 JSON 数组<textarea id="broadcast-json" spellcheck="false" rows="12" placeholder='[{"id":"...","type":"point","title":"...","latlng":[31.0,121.5],"color":"#25865b"}]'></textarea></label>
-      <div class="actions"><button class="danger" id="clear-broadcast">清空广播</button><button class="primary" id="save-broadcast">保存并广播</button></div>
     </section>
   </section>`;
 
@@ -80,7 +74,7 @@ async function enter(user) {
   document.querySelector('#login-wrap').classList.add('hidden');
   document.querySelector('#dashboard').classList.remove('hidden');
   document.querySelector('#account-label').textContent = `${user.username} · ${user.role === 'superadmin' ? '顶级管理员' : '管理员'}`;
-  await Promise.all([loadUsers(), loadInvites(), loadBroadcast()]);
+  await Promise.all([loadUsers(), loadInvites()]);
 }
 
 function date(value) {
@@ -114,15 +108,8 @@ async function loadInvites() {
     <td>${item.usedCount} / ${item.maxUses === 0 ? '不限' : item.maxUses}</td>
     <td>${esc(date(item.expiresAt))}</td>
     <td><span class="pill ${item.revoked || (item.expiresAt && item.expiresAt < Date.now()) || (item.maxUses && item.usedCount >= item.maxUses) ? 'off' : 'on'}">${item.revoked ? '已撤销' : '可用'}</span></td>
-    <td>${item.revoked ? '' : `<button data-revoke="${esc(item.code)}">撤销</button>`}</td>
+    <td>${item.revoked ? `<button class="danger" data-delete-invite="${esc(item.code)}">删除</button>` : `<button data-revoke="${esc(item.code)}">撤销</button>`}</td>
   </tr>`).join('') || '<tr><td colspan="5" class="empty">还没有邀请码</td></tr>';
-}
-
-async function loadBroadcast() {
-  const result = await api('/api/admin/broadcast');
-  state.broadcast = result.annotations || [];
-  document.querySelector('#broadcast-json').value = JSON.stringify(state.broadcast, null, 2);
-  document.querySelector('#broadcast-status').textContent = `${state.broadcast.length} 条标注 · ${result.updatedAt ? date(result.updatedAt) : '尚未广播'}`;
 }
 
 document.querySelector('#login-form').onsubmit = async event => {
@@ -167,6 +154,16 @@ document.querySelector('#invite-list').onclick = async event => {
     tell('邀请码已复制');
     return;
   }
+  const remove = event.target.closest('[data-delete-invite]');
+  if (remove) {
+    if (!confirm('永久删除这个已撤销的邀请码？')) return;
+    try {
+      await api(`/api/admin/invites/${encodeURIComponent(remove.dataset.deleteInvite)}/purge`, 'DELETE');
+      await loadInvites();
+      tell('邀请码已删除');
+    } catch (error) { tell(error.message, true); }
+    return;
+  }
   const revoke = event.target.closest('[data-revoke]');
   if (!revoke || !confirm('撤销这个邀请码？')) return;
   try { await api(`/api/admin/invites/${encodeURIComponent(revoke.dataset.revoke)}`, 'DELETE'); await loadInvites(); }
@@ -195,39 +192,4 @@ document.querySelector('#user-list').onclick = async event => {
 };
 
 document.querySelector('#reload-users').onclick = () => loadUsers().catch(error => tell(error.message, true));
-document.querySelector('#load-broadcast').onclick = () => loadBroadcast().catch(error => tell(error.message, true));
-document.querySelector('#load-local').onclick = () => {
-  const items = [];
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (key !== 'fieldmap-v3' && !key?.startsWith('fieldmap-v3:user:')) continue;
-    try {
-      const value = JSON.parse(localStorage.getItem(key));
-      if (Array.isArray(value)) items.push(...value);
-    } catch {}
-  }
-  const unique = new Map(items.map(item => [item.id || JSON.stringify(item), item]));
-  document.querySelector('#broadcast-json').value = JSON.stringify([...unique.values()], null, 2);
-  tell(`已载入 ${unique.size} 条本机标注`);
-};
-
-async function saveBroadcast(annotations) {
-  await api('/api/admin/broadcast', 'PUT', { annotations });
-  await loadBroadcast();
-  tell('广播标注已更新');
-}
-
-document.querySelector('#save-broadcast').onclick = async () => {
-  try {
-    const annotations = JSON.parse(document.querySelector('#broadcast-json').value || '[]');
-    if (!Array.isArray(annotations)) throw new Error('内容必须是 JSON 数组');
-    await saveBroadcast(annotations);
-  } catch (error) { tell(error.message, true); }
-};
-
-document.querySelector('#clear-broadcast').onclick = async () => {
-  if (!confirm('清空所有已广播标注？')) return;
-  try { await saveBroadcast([]); } catch (error) { tell(error.message, true); }
-};
-
 api('/api/admin/auth/refresh', 'POST').then(({ user }) => enter(user)).catch(() => showLogin(''));

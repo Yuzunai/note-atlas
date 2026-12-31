@@ -223,23 +223,15 @@ func handleAdminAPI(w http.ResponseWriter, r *http.Request, current user) {
 			createInvite(w, r, current)
 			return
 		}
-	case "/api/admin/broadcast":
-		switch r.Method {
-		case http.MethodGet:
-			annotations, updatedAt, updatedBy, err := readBroadcastAnnotations()
-			if err != nil {
-				writeJSON(w, 500, map[string]string{"error": "读取广播标注失败"})
-				return
-			}
-			writeJSON(w, 200, map[string]any{"annotations": annotations, "updatedAt": updatedAt, "updatedBy": updatedBy})
-			return
-		case http.MethodPut:
-			writeBroadcastAnnotations(w, r, current)
-			return
-		}
+
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/admin/users/") {
 		manageAdminUser(w, r, current, strings.TrimPrefix(r.URL.Path, "/api/admin/users/"))
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/admin/invites/") && strings.HasSuffix(r.URL.Path, "/purge") && r.Method == http.MethodDelete {
+		code := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/admin/invites/"), "/purge")
+		deleteRevokedInvite(w, code)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/admin/invites/") && r.Method == http.MethodDelete {
@@ -412,6 +404,25 @@ func createInvite(w http.ResponseWriter, r *http.Request, current user) {
 		return
 	}
 	writeJSON(w, 201, inviteRecord{Code: code, CreatedAt: now.UnixMilli(), ExpiresAt: expires, MaxUses: maxUses})
+}
+
+func deleteRevokedInvite(w http.ResponseWriter, code string) {
+	code, err := url.PathUnescape(code)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": "邀请码格式错误"})
+		return
+	}
+	result, err := db.Exec("DELETE FROM invite_codes WHERE code=? AND revoked=1", code)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "删除邀请码失败"})
+		return
+	}
+	count, _ := result.RowsAffected()
+	if count == 0 {
+		writeJSON(w, 404, map[string]string{"error": "邀请码不存在或尚未撤销"})
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func revokeInvite(w http.ResponseWriter, r *http.Request, code string) {

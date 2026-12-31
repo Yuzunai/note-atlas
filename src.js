@@ -29,7 +29,7 @@ const itemColor = x => x.color || TAGS[x.tag]?.color || selectedColor;
 const itemTitle = x => (x.title || '').trim() || (x.tag && TAGS[x.tag] ? TAGS[x.tag].label : kindLabel(x));
 function accountDataKey(user = currentUser) { return user ? `fieldmap-v3:user:${encodeURIComponent(user.username)}` : KEY; }
 function persist() { if (currentUser) localStorage.setItem(accountDataKey(), JSON.stringify(data)); else if (!localStorage.getItem('fieldmap-legacy-owner')) localStorage.setItem(KEY, JSON.stringify(data)); $('#sync span').textContent = currentUser ? `${currentUser.username} · 同步` : '登录同步'; if (currentUser && !applyingRemote) scheduleSync(); }
-function updateAccessMode() { const readOnly = !currentUser; if (readOnly && mode !== 'point') setMode('point'); $('#auth-overlay').classList.add('hidden'); if (readOnly) { $('#modal').classList.add('hidden'); $('#palette-editor-modal').classList.add('hidden'); } $('#main-logout').classList.toggle('hidden', readOnly); $('#sync span').textContent = readOnly ? '登录同步' : `${currentUser.username} · 同步`; $('#sync').title = readOnly ? '登录后可编辑和同步标注' : '查看使用说明'; $('#storage-mode').textContent = readOnly ? '只读浏览' : '账号同步'; $('#foot-help').textContent = readOnly ? '拖动地图浏览 · 登录后可编辑标注' : '拖动地图浏览，拖动点位可调整位置'; $('#edit-default-color').disabled = readOnly; $('#import').disabled = readOnly; document.querySelectorAll('.tools button, #draw-palette button, #palette button').forEach(button => { button.disabled = readOnly; }); $('#hint').textContent = readOnly ? '登录后可新建和编辑标注；当前为只读浏览。' : '点击地图添加标注，可自定义文字、颜色和备注。'; }
+function updateAccessMode() { updatePublishAccess(); const readOnly = !currentUser; if (readOnly && mode !== 'point') setMode('point'); $('#auth-overlay').classList.add('hidden'); if (readOnly) { $('#modal').classList.add('hidden'); $('#palette-editor-modal').classList.add('hidden'); } $('#main-logout').classList.toggle('hidden', readOnly); $('#sync span').textContent = readOnly ? '登录同步' : `${currentUser.username} · 同步`; $('#sync').title = readOnly ? '登录后可编辑和同步标注' : '查看使用说明'; $('#storage-mode').textContent = readOnly ? '只读浏览' : '账号同步'; $('#foot-help').textContent = readOnly ? '拖动地图浏览 · 登录后可编辑标注' : '拖动地图浏览，拖动点位可调整位置'; $('#edit-default-color').disabled = readOnly; $('#import').disabled = readOnly; document.querySelectorAll('.tools button, #draw-palette button, #palette button').forEach(button => { button.disabled = readOnly; }); $('#hint').textContent = readOnly ? '登录后可新建和编辑标注；当前为只读浏览。' : '点击地图添加标注，可自定义文字、颜色和备注。'; }
 function scheduleSync() { syncVersion++; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 650); }
 async function apiRequest(url, method = 'GET', body = undefined, token = legacyAuthToken) { const headers = {}; if (body !== undefined) headers['Content-Type'] = 'application/json'; if (token) headers.Authorization = `Bearer ${token}`; const response = await fetch(url, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) }); let payload = {}; try { payload = await response.json(); } catch {} if (!response.ok) throw new Error(payload.error || `请求失败 (${response.status})`); return payload; }
 async function syncNow() { if (!currentUser || syncBusy) return; syncTimer = null; syncBusy = true; const sentVersion = syncVersion; $('#sync span').textContent = '正在同步'; try { const result = await apiRequest('/api/sync', 'PUT', { annotations: data }); lastRemoteUpdate = result.updatedAt; if (sentVersion !== syncVersion) scheduleSync(); else $('#sync span').textContent = `${currentUser.username} · 已同步`; } catch (error) { $('#sync span').textContent = '同步待重试'; console.warn('Sync unavailable:', error.message); } finally { syncBusy = false; } }
@@ -101,3 +101,19 @@ window.addEventListener('offline', () => status('离线 · 高德底图需要网
 setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; try { const remote = await apiRequest('/api/sync'); const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
 updateAccessMode();
 start();
+
+const publishButton = document.createElement('button');
+publishButton.textContent = '广播当前标注';
+publishButton.className = 'export';
+publishButton.id = 'publish-map';
+document.querySelector('.drawer-head > div:last-child').append(publishButton);
+function updatePublishAccess() { publishButton.hidden = currentUser?.role !== 'admin'; }
+updatePublishAccess();
+publishButton.onclick = async () => {
+  if (currentUser?.role !== 'admin' || !confirm(`将当前 ${data.length} 条标注发布为公共广播？现有广播将被替换。`)) return;
+  try {
+    await apiRequest('/api/broadcast', 'PUT', { annotations: data });
+    await loadPublicMap();
+    status('广播已更新');
+  } catch (error) { status('广播失败'); }
+};

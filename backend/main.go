@@ -199,6 +199,19 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		handleAdminAPI(w, r, current)
 		return
 	}
+	if r.URL.Path == "/api/broadcast" && r.Method == http.MethodPut {
+		current, err := authenticatedUser(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if current.Role != "admin" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "需要管理员权限"})
+			return
+		}
+		writeBroadcastAnnotations(w, r, current)
+		return
+	}
 	switch r.URL.Path {
 	case "/api/auth/register":
 		if r.Method == http.MethodPost {
