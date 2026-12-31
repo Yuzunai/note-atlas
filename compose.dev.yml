@@ -1,0 +1,72 @@
+name: fieldmap-dev
+services:
+  api:
+    image: golang:1.27-alpine
+    working_dir: /workspace/backend
+    env_file: .env
+    environment:
+      PORT: "3001"
+      DATABASE_DRIVER: mariadb
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      ADMIN_PASSWORD_FILE: /secrets/admin-password
+    volumes:
+      - .:/workspace
+      - dev-go-mod:/go/pkg/mod
+      - dev-go-cache:/root/.cache/go-build
+      - dev-secrets:/secrets
+    command: ["sh", "/workspace/scripts/dev-api.sh"]
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+  web:
+    image: node:22-alpine
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - dev-web-mod:/workspace/node_modules
+    environment:
+      API_UPSTREAM: http://api:3001
+      CHOKIDAR_USEPOLLING: "true"
+    command: ["sh", "-c", "npm ci && npm run dev"]
+    ports:
+      - "127.0.0.1:3000:5173"
+    depends_on:
+      - api
+  admin:
+    image: node:22-alpine
+    working_dir: /workspace/admin
+    volumes:
+      - ./admin:/workspace/admin
+      - dev-admin-mod:/workspace/admin/node_modules
+    environment:
+      API_UPSTREAM: http://api:3001
+      CHOKIDAR_USEPOLLING: "true"
+    command: ["sh", "-c", "npm ci && npm run dev"]
+    ports:
+      - "127.0.0.1:5174:5174"
+    depends_on:
+      - api
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD}
+      MARIADB_DATABASE: ${DB_NAME:-fieldmap}
+      MARIADB_USER: ${DB_USER:-fieldmap_app}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes:
+      - dev-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+volumes:
+  dev-db:
+  dev-secrets:
+  dev-go-mod:
+  dev-go-cache:
+  dev-web-mod:
+  dev-admin-mod:
