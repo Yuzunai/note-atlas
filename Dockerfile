@@ -1,9 +1,23 @@
-FROM node:22-alpine
+FROM node:22-alpine AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY . .
+COPY index.html src.js style.css ./
 RUN npm run build
+
+FROM golang:1.27-alpine AS backend
+WORKDIR /src
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
+COPY backend/main.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/fieldmap .
+
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates
+WORKDIR /app
+COPY --from=backend /out/fieldmap /app/fieldmap
+COPY --from=frontend /app/dist /app/dist
 ENV PORT=8080
+ENV DATABASE_PATH=/app/data/fieldmap.sqlite
 EXPOSE 8080
-CMD ["npm","start"]
+ENTRYPOINT ["/app/fieldmap"]

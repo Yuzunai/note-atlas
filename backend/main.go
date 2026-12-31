@@ -1,0 +1,553 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/scrypt"
+	_ "modernc.org/sqlite"
+)
+
+const sessionTTL = 30 * 24 * time.Hour
+
+var (
+	usernamePattern  = regexp.MustCompile(`^[\p{L}\p{N}_.-]{3,32}$`)
+	db               *sql.DB
+	amapKey          string
+	amapSecurityCode string
+	configDir        string
+)
+
+type user struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+}
+type apiError struct {
+	status  int
+	message string
+}
+type authRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+type authResponse struct {
+	Token string `json:"token"`
+	User  user   `json:"user"`
+}
+type mapRequest struct {
+	Annotations []json.RawMessage `json:"annotations"`
+}
+type mapResponse struct {
+	Annotations []json.RawMessage `json:"annotations"`
+	UpdatedAt   int64             `json:"updatedAt"`
+}
+
+func main() {
+	configDir = loadDotEnv()
+	amapKey = os.Getenv("AMAP_KEY")
+	amapSecurityCode = os.Getenv("AMAP_SECURITY_CODE")
+	if err := openDatabase(); err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	port := envOr("PORT", "8080")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthCheck)
+	mux.HandleFunc("/api/", handleAPI)
+	mux.HandleFunc("/_AMapService/", handleAMapProxy)
+	mux.HandleFunc("/", serveApp)
+	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	log.Printf("FieldMap Go backend listening on %s", port)
+	log.Fatal(server.ListenAndServe())
+}
+
+func loadDotEnv() string {
+	filename := ""
+	for _, candidate := range []string{".env", filepath.Join("..", ".env")} {
+		if _, err := os.Stat(candidate); err == nil {
+			filename = candidate
+			break
+		}
+	}
+	if filename == "" {
+		cwd, _ := os.Getwd()
+		return cwd
+	}
+	content, err := os.ReadFile(filename)
+	if err != nil {
+		cwd, _ := os.Getwd()
+		return cwd
+	}
+	for _, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 && ((value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'')) {
+			value = value[1 : len(value)-1]
+		}
+		if _, exists := os.LookupEnv(key); !exists {
+			_ = os.Setenv(key, value)
+		}
+	}
+	directory, err := filepath.Abs(filepath.Dir(filename))
+	if err != nil {
+		cwd, _ := os.Getwd()
+		return cwd
+	}
+	return directory
+}
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+func openDatabase() error {
+	filename := os.Getenv("DATABASE_PATH")
+	if filename == "" {
+		if projectRoot := os.Getenv("FIELDMAP_ROOT"); projectRoot != "" {
+			filename = filepath.Join(projectRoot, "data", "fieldmap.sqlite")
+			var err error
+			filename, err = filepath.Abs(filename)
+			if err != nil {
+				return err
+			}
+		} else {
+			filename = filepath.Join("data", "fieldmap.sqlite")
+		}
+	}
+	filename = resolveConfigPath(filename)
+	if err := os.MkdirAll(filepath.Dir(filename), 0750); err != nil {
+		return err
+	}
+	var err error
+	db, err = sql.Open("sqlite", filename)
+	if err != nil {
+		return err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+		return err
+	}
+	if _, err = db.Exec(`PRAGMA journal_mode = WAL`); err != nil {
+		return err
+	}
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS users (
+		id TEXT PRIMARY KEY, username TEXT NOT NULL, username_key TEXT NOT NULL UNIQUE,
+		password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at INTEGER NOT NULL
+	);
+	CREATE TABLE IF NOT EXISTS sessions (
+		token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+	);
+	CREATE TABLE IF NOT EXISTS user_maps (
+		user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		annotations_json TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL
+	);`)
+	return err
+}
+
+func resolveConfigPath(filename string) string {
+	if filepath.IsAbs(filename) {
+		return filename
+	}
+	return filepath.Join(configDir, filename)
+}
+
+func healthCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func handleAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/api/amap-config" && r.Method == http.MethodGet {
+		if amapKey == "" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AMAP_KEY is not configured"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"key": amapKey})
+		return
+	}
+	switch r.URL.Path {
+	case "/api/auth/register":
+		if r.Method == http.MethodPost {
+			register(w, r)
+			return
+		}
+	case "/api/auth/login":
+		if r.Method == http.MethodPost {
+			login(w, r)
+			return
+		}
+	case "/api/auth/me", "/api/auth/logout", "/api/sync":
+		current, err := authenticatedUser(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/auth/me":
+			if r.Method == http.MethodGet {
+				writeJSON(w, http.StatusOK, map[string]user{"user": current})
+				return
+			}
+		case "/api/auth/logout":
+			if r.Method == http.MethodPost {
+				logout(w, r)
+				return
+			}
+		case "/api/sync":
+			if r.Method == http.MethodGet {
+				readMap(w, current)
+				return
+			}
+			if r.Method == http.MethodPut {
+				writeMap(w, r, current)
+				return
+			}
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "接口不存在"})
+}
+func register(w http.ResponseWriter, r *http.Request) {
+	var req authRequest
+	if err := decodeJSON(w, r, 16*1024, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	name, key, validationErr := validateUsername(req.Username)
+	if validationErr != nil {
+		writeError(w, validationErr)
+		return
+	}
+	if validationErr = validatePassword(req.Password); validationErr != nil {
+		writeError(w, validationErr)
+		return
+	}
+	var exists int
+	err := db.QueryRow("SELECT 1 FROM users WHERE username_key = ?", key).Scan(&exists)
+	if err == nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "这个账号已经注册"})
+		return
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "注册失败，请稍后重试"})
+		return
+	}
+	id, err := randomID()
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "注册失败，请稍后重试"})
+		return
+	}
+	saltBytes := make([]byte, 16)
+	if _, err = rand.Read(saltBytes); err != nil {
+		writeJSON(w, 500, map[string]string{"error": "注册失败，请稍后重试"})
+		return
+	}
+	salt := hex.EncodeToString(saltBytes)
+	passwordHash, err := passwordDigest(req.Password, salt)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "注册失败，请稍后重试"})
+		return
+	}
+	_, err = db.Exec("INSERT INTO users (id, username, username_key, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, name, key, salt, passwordHash, time.Now().UnixMilli())
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "这个账号已经注册"})
+		return
+	}
+	result, err := createSession(id)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "注册成功但登录失败，请重新登录"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, authResponse{Token: result, User: user{ID: id, Username: name}})
+}
+func login(w http.ResponseWriter, r *http.Request) {
+	var req authRequest
+	if err := decodeJSON(w, r, 16*1024, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	_, key, validationErr := validateUsername(req.Username)
+	if validationErr != nil {
+		writeError(w, validationErr)
+		return
+	}
+	if validationErr = validatePassword(req.Password); validationErr != nil {
+		writeError(w, validationErr)
+		return
+	}
+	var found user
+	var salt, stored string
+	err := db.QueryRow("SELECT id, username, password_salt, password_hash FROM users WHERE username_key = ?", key).Scan(&found.ID, &found.Username, &salt, &stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "登录失败，请稍后重试"})
+		return
+	}
+	computed, err := passwordDigest(req.Password, salt)
+	if err != nil || subtle.ConstantTimeCompare([]byte(computed), []byte(stored)) != 1 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
+		return
+	}
+	token, err := createSession(found.ID)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "登录失败，请稍后重试"})
+		return
+	}
+	writeJSON(w, http.StatusOK, authResponse{Token: token, User: found})
+}
+func validateUsername(input string) (string, string, *apiError) {
+	name := strings.TrimSpace(input)
+	key := strings.ToLower(name)
+	if !utf8.ValidString(name) || !usernamePattern.MatchString(name) {
+		return "", "", &apiError{http.StatusBadRequest, "账号需为 3 到 32 位字母、数字、汉字或 . _ -"}
+	}
+	return name, key, nil
+}
+func validatePassword(value string) *apiError {
+	if len(value) < 8 || len(value) > 128 {
+		return &apiError{http.StatusBadRequest, "密码长度需为 8 到 128 位"}
+	}
+	return nil
+}
+func passwordDigest(password, salt string) (string, error) {
+	bytes, err := scrypt.Key([]byte(password), []byte(salt), 1<<14, 8, 1, 64)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(bytes), nil
+}
+func randomID() (string, error) {
+	var bytes [16]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[0:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:16]), nil
+}
+func createSession(userID string) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	token := base64.RawURLEncoding.EncodeToString(b)
+	hash := sha256.Sum256([]byte(token))
+	now := time.Now()
+	_, err := db.Exec("DELETE FROM sessions WHERE expires_at <= ?", now.UnixMilli())
+	if err != nil {
+		return "", err
+	}
+	_, err = db.Exec("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", hex.EncodeToString(hash[:]), userID, now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
+	return token, err
+}
+func authenticatedUser(r *http.Request) (user, *apiError) {
+	var result user
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || len(token) < 40 {
+		return result, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+	}
+	hash := sha256.Sum256([]byte(token))
+	var expires int64
+	err := db.QueryRow("SELECT users.id,users.username,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?", hex.EncodeToString(hash[:])).Scan(&result.ID, &result.Username, &expires)
+	if err != nil || expires <= time.Now().UnixMilli() {
+		return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+	}
+	return result, nil
+}
+func logout(w http.ResponseWriter, r *http.Request) {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if strings.EqualFold(scheme, "Bearer") {
+		hash := sha256.Sum256([]byte(token))
+		_, _ = db.Exec("DELETE FROM sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+func readMap(w http.ResponseWriter, current user) {
+	var raw string
+	var updated int64
+	err := db.QueryRow("SELECT annotations_json,updated_at FROM user_maps WHERE user_id=?", current.ID).Scan(&raw, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusOK, mapResponse{Annotations: []json.RawMessage{}, UpdatedAt: 0})
+		return
+	}
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "读取账号标注失败"})
+		return
+	}
+	var annotations []json.RawMessage
+	if err = json.Unmarshal([]byte(raw), &annotations); err != nil {
+		writeJSON(w, 500, map[string]string{"error": "账号标注数据无法读取"})
+		return
+	}
+	if annotations == nil {
+		annotations = []json.RawMessage{}
+	}
+	writeJSON(w, http.StatusOK, mapResponse{Annotations: annotations, UpdatedAt: updated})
+}
+func writeMap(w http.ResponseWriter, r *http.Request, current user) {
+	var req mapRequest
+	if err := decodeJSON(w, r, 5*1024*1024, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	if req.Annotations == nil || len(req.Annotations) > 10000 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "标注数据格式不正确"})
+		return
+	}
+	raw, err := json.Marshal(req.Annotations)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": "标注数据格式不正确"})
+		return
+	}
+	var previous int64
+	_ = db.QueryRow("SELECT updated_at FROM user_maps WHERE user_id=?", current.ID).Scan(&previous)
+	updated := time.Now().UnixMilli()
+	if updated <= previous {
+		updated = previous + 1
+	}
+	_, err = db.Exec(`INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at`, current.ID, string(raw), updated)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"updatedAt": updated})
+}
+func decodeJSON(w http.ResponseWriter, r *http.Request, limit int64, dst any) *apiError {
+	defer r.Body.Close()
+	decoder := json.NewDecoder(io.LimitReader(r.Body, limit+1))
+	if err := decoder.Decode(dst); err != nil {
+		return &apiError{http.StatusBadRequest, "JSON 格式不正确"}
+	}
+	return nil
+}
+func writeError(w http.ResponseWriter, err *apiError) {
+	writeJSON(w, err.status, map[string]string{"error": err.message})
+}
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func handleAMapProxy(w http.ResponseWriter, r *http.Request) {
+	if amapSecurityCode == "" {
+		http.Error(w, "AMAP_SECURITY_CODE is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	tail := strings.TrimPrefix(r.URL.Path, "/_AMapService/")
+	base := "https://restapi.amap.com/" + tail
+	if tail == "v4/map/styles" {
+		base = "https://webapi.amap.com/v4/map/styles"
+	}
+	target, err := url.Parse(base)
+	if err != nil {
+		http.Error(w, "Invalid map path", 400)
+		return
+	}
+	query := r.URL.Query()
+	query.Set("jscode", amapSecurityCode)
+	target.RawQuery = query.Encode()
+	request, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), r.Body)
+	if err != nil {
+		http.Error(w, "Map request failed", 400)
+		return
+	}
+	if contentType := r.Header.Get("Content-Type"); contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	client := http.Client{Timeout: 60 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		http.Error(w, "Map service proxy failed", http.StatusBadGateway)
+		return
+	}
+	defer response.Body.Close()
+	if contentType := response.Header.Get("Content-Type"); contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	}
+	if cacheControl := response.Header.Get("Cache-Control"); cacheControl != "" {
+		w.Header().Set("Cache-Control", cacheControl)
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	w.WriteHeader(response.StatusCode)
+	_, _ = io.Copy(w, response.Body)
+}
+func serveApp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.NotFound(w, r)
+		return
+	}
+	clean := path.Clean("/" + r.URL.Path)
+	name := strings.TrimPrefix(clean, "/")
+	if name == "" {
+		name = "index.html"
+	}
+	staticDir := os.Getenv("STATIC_DIR")
+	if staticDir == "" {
+		staticDir = "dist"
+		if _, err := os.Stat(resolveConfigPath(staticDir)); err != nil {
+			parentStaticDir := filepath.Join("..", "dist")
+			if _, parentErr := os.Stat(resolveConfigPath(parentStaticDir)); parentErr == nil {
+				staticDir = parentStaticDir
+			}
+		}
+	}
+	root, err := filepath.Abs(resolveConfigPath(staticDir))
+	if err != nil {
+		http.Error(w, "App unavailable", 500)
+		return
+	}
+	candidate, err := filepath.Abs(filepath.Join(root, filepath.FromSlash(name)))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil || strings.HasPrefix(relative, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	if info, err := os.Stat(candidate); err != nil || info.IsDir() {
+		candidate = filepath.Join(root, "index.html")
+	}
+	if ext := filepath.Ext(candidate); ext == ".html" {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
+	http.ServeFile(w, r, candidate)
+}
