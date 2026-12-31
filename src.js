@@ -107,8 +107,35 @@ $('#main-logout').onclick = async () => { $('#main-logout').disabled = true; try
 function status(text, good = false) { $('#status').innerHTML = `<i class="${good ? 'green' : ''}"></i>${text}`; }
 function loadAMap(key) { return new Promise((resolve, reject) => { window._AMapSecurityConfig = { serviceHost: `${location.origin}/_AMapService` }; const script = document.createElement('script'); script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`; script.onload = () => resolve(window.AMap); script.onerror = () => reject(new Error('高德地图加载失败，请检查网络、Key 和平台设置')); document.head.append(script); }); }
 function convertGps(latlng) { return new Promise((resolve, reject) => { AMap.convertFrom([latlng[1], latlng[0]], 'gps', (state, result) => { const loc = result?.locations?.[0]; if (state === 'complete' && loc) resolve([loc.getLat(), loc.getLng()]); else reject(new Error('坐标转换失败')); }); }); }
-function addBroadcastPoint(x) { const node = document.createElement('div'); node.className = 'custom-pin broadcast-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 130, draggable: false }); broadcastOverlays.push(marker); }
-function addBroadcastPolygon(x) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, strokeStyle: 'dashed', fillColor: itemColor(x), fillOpacity: .14, zIndex: 80 }); broadcastOverlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px dashed white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); broadcastOverlays.push(text); }
+function openBroadcastEditor(item) {
+  if (currentUser?.role !== 'admin') return;
+  editingBroadcast = item.id;
+  editing = -1;
+  draft = { ...item };
+  showEditor();
+  $('#modal-heading').textContent = '编辑广播标注';
+  $('#delete').classList.remove('hidden');
+}
+async function saveBroadcastEdit(replacement) {
+  if (currentUser?.role !== 'admin' || !editingBroadcast) return;
+  const id = editingBroadcast;
+  const annotations = replacement ? broadcastData.map(x => x.id === id ? replacement : x) : broadcastData.filter(x => x.id !== id);
+  await apiRequest('/api/broadcast', 'PUT', { annotations });
+  broadcastData = annotations;
+  editingBroadcast = null;
+  $('#modal').classList.add('hidden');
+  render(false);
+}
+function addBroadcastPoint(x) { const node = document.createElement('div'); node.className = 'custom-pin broadcast-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 130, draggable: currentUser?.role === 'admin' });
+  marker.on('click', () => openBroadcastEditor(x));
+  marker.on('dragend', async e => {
+    if (currentUser?.role !== 'admin') return;
+    editingBroadcast = x.id;
+    try { await saveBroadcastEdit({ ...x, latlng: [e.lnglat.getLat(), e.lnglat.getLng()], updatedAt: Date.now() }); }
+    catch { editingBroadcast = null; status('广播更新失败'); render(false); }
+  });
+  broadcastOverlays.push(marker); }
+function addBroadcastPolygon(x) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, strokeStyle: 'dashed', fillColor: itemColor(x), fillOpacity: .14, zIndex: 80 }); polygon.on('click', () => openBroadcastEditor(x)); broadcastOverlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px dashed white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', () => openBroadcastEditor(x)); broadcastOverlays.push(text); }
 function addBroadcastOverlay(x) { if (!Array.isArray(x.latlng)) return; if ((x.type === 'area' || x.type === 'building') && x.latlng.length >= 3) addBroadcastPolygon(x); else if (x.type === 'point' && x.latlng.length >= 2) addBroadcastPoint(x); }
 function addPointMarker(x, i) { const node = document.createElement('div'); node.className = currentUser ? 'custom-pin' : 'custom-pin readonly-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 120, draggable: Boolean(currentUser) }); marker.on('click', () => { if (currentUser) openEditor(i); }); marker.on('dragend', e => { if (!currentUser) return; data[i].latlng = [e.lnglat.getLat(), e.lnglat.getLng()]; data[i].coordSystem = 'GCJ02'; data[i].updatedAt = Date.now(); persist(); }); overlays.push(marker); return marker; }
 function addPolygon(x, i) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, fillColor: itemColor(x), fillOpacity: .24, zIndex: 90 }); polygon.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px solid white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(text); }
@@ -119,7 +146,7 @@ function render(save = true) { if (!map) return; if (overlays.length) map.remove
   $('#page-prev').disabled = listPage <= 1;
   $('#page-next').disabled = listPage >= pages;
   $('#list').innerHTML = rows.slice((listPage - 1) * PAGE_SIZE, listPage * PAGE_SIZE).map(({item: x, index}) =>
-    `<article data-i="${index}">${(deleteSelecting || broadcastSelecting) ? '<input class="broadcast-select" type="checkbox" aria-label="选择标注">' : ''}<i class="row-dot" style="background:${esc(itemColor(x))}"></i><div><b>${esc(itemTitle(x))}</b><small>${kindLabel(x)}${x.note ? ` · ${esc(x.note)}` : ''}</small></div>${currentUser && index >= 0 && !deleteSelecting ? '<button class="row-edit">编辑</button>' : ''}</article>`
+    `<article data-i="${index}">${(deleteSelecting || broadcastSelecting) ? '<input class="broadcast-select" type="checkbox" aria-label="选择标注">' : ''}<i class="row-dot" style="background:${esc(itemColor(x))}"></i><div><b>${esc(itemTitle(x))}</b><small>${kindLabel(x)}${x.note ? ` · ${esc(x.note)}` : ''}</small></div>${currentUser && !deleteSelecting && (index >= 0 || currentUser.role === 'admin') ? '<button class="row-edit">编辑</button>' : ''}</article>`
   ).join('') || '<div class="empty">没有匹配的标注。</div>';
   document.querySelectorAll('#list article').forEach(el => {
     const i = +el.dataset.i;
@@ -131,7 +158,10 @@ function render(save = true) { if (!map) return; if (overlays.length) map.remove
       check.onchange = () => { if (check.checked) selection.add(item.id); else selection.delete(item.id); updateSelectAll(); };
       check.onclick = e => e.stopPropagation();
     }
-    el.onclick = e => e.target.closest('.row-edit') ? openEditor(i) : focusAnnotation(item);
+    el.onclick = e => {
+      if (e.target.closest('.row-edit')) { if (i >= 0) openEditor(i); else openBroadcastEditor(item); }
+      else focusAnnotation(item);
+    };
   });
   updateSelectAll(); if (save) persist(); }
 function focusItem(i) { focusAnnotation(data[i]); }
@@ -148,16 +178,27 @@ $('#palette-reset').onclick = () => { pendingPalette = [...BASE_COLORS]; $('#pal
 $('#palette-save').onclick = () => { const selectedIndex = COLORS.indexOf(selectedColor); COLORS = [...pendingPalette]; localStorage.setItem('fieldmap-color-palette', JSON.stringify(COLORS)); if (selectedIndex >= 0) selectedColor = COLORS[selectedIndex]; else if (!COLORS.includes(selectedColor)) selectedColor = COLORS[0]; $('#palette-editor-modal').classList.add('hidden'); refreshPalettes(); };
 function showEditor() { if (!currentUser) return; $('#title').value = draft.title || ''; $('#note').value = draft.note || ''; setColor(draft.color || selectedColor); $('#modal-heading').textContent = editing < 0 ? `新建${kindLabel(draft)}标注` : `编辑${kindLabel(draft)}标注`; $('#modal-subtitle').textContent = '地图上显示文字、颜色和备注均可自定义'; $('#delete').classList.toggle('hidden', editing < 0); $('#modal').classList.remove('hidden'); $('#title').focus(); }
 let draft = {};
-function openEditor(i) { if (!currentUser) return; editing = i; draft = { ...data[i] }; showEditor(); }
+let editingBroadcast = null;
+function openEditor(i) { if (!currentUser) return; editingBroadcast = null; editing = i; draft = { ...data[i] }; showEditor(); }
 function removePreview() { if (preview && map) map.remove(preview); preview = null; }
 function updatePreview() { removePreview(); if (!vertices.length) { $('#drawhint').textContent = '点击地图添加顶点'; return; } const path = vertices.map(p => [p[1], p[0]]); preview = vertices.length > 2 ? new AMap.Polygon({ path, strokeColor: selectedColor, strokeWeight: 2, strokeStyle: 'dashed', fillColor: selectedColor, fillOpacity: .13 }) : new AMap.Polyline({ path, strokeColor: selectedColor, strokeWeight: 2, strokeStyle: 'dashed' }); map.add(preview); $('#drawhint').textContent = `已选 ${vertices.length} 个点`; }
 function finishDrawing() { if (!currentUser) return; if (vertices.length < 3) { $('#drawhint').textContent = '至少需要 3 个点'; return; } draft = { id: newId(), updatedAt: Date.now(), type: mode, latlng: [...vertices], color: selectedColor, coordSystem: 'GCJ02' }; editing = -1; setMode('point'); showEditor(); }
 function setMode(newMode) { if (!currentUser && newMode !== 'point') return; mode = newMode; vertices = []; removePreview(); document.querySelectorAll('.tools button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode)); const drawing = mode !== 'point'; $('#drawbar').classList.toggle('hidden', !drawing); $('#hint').textContent = currentUser ? (mode === 'point' ? '点击地图放置点位；可自定义显示文字、颜色和备注。' : mode === 'area' ? '逐点勾勒区域边界，至少 3 个点，再点“完成”。' : '逐点勾勒楼栋外轮廓，至少 3 个点，再点“完成”。') : '登录后可新建和编辑标注；当前为只读浏览。'; }
 document.querySelectorAll('.tools button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('#finish').onclick = finishDrawing; $('#undo').onclick = () => { vertices.pop(); updatePreview(); }; $('#cancel-draw').onclick = () => setMode('point');
-$('#save').onclick = () => { if (!currentUser) return; const title = $('#title').value.trim() || kindLabel(draft); const next = { ...draft, id: draft.id || newId(), title, note: $('#note').value.trim(), color: selectedColor, coordSystem: 'GCJ02', updatedAt: Date.now() }; if (editing >= 0) data[editing] = next; else data.push(next); editing = -1; draft = {}; $('#modal').classList.add('hidden'); render(); };
-$('#delete').onclick = () => { if (!currentUser || editing < 0) return; data.splice(editing, 1); editing = -1; draft = {}; $('#modal').classList.add('hidden'); render(); };
-$('#close').onclick = () => { editing = -1; draft = {}; $('#modal').classList.add('hidden'); };
+$('#save').onclick = async () => { if (!currentUser) return; const title = $('#title').value.trim() || kindLabel(draft); const next = { ...draft, id: draft.id || newId(), title, note: $('#note').value.trim(), color: selectedColor, coordSystem: 'GCJ02', updatedAt: Date.now() }; if (editingBroadcast) {
+    try { await saveBroadcastEdit(next); } catch { status('广播更新失败'); }
+    return;
+  }
+  if (editing >= 0) data[editing] = next; else data.push(next); editing = -1; draft = {}; $('#modal').classList.add('hidden'); render(); };
+$('#delete').onclick = async () => {
+  if (editingBroadcast) {
+    if (currentUser?.role !== 'admin' || !await ask('删除这条广播标注？')) return;
+    try { await saveBroadcastEdit(null); } catch { status('广播删除失败'); }
+    return;
+  }
+  if (!currentUser || editing < 0) return; data.splice(editing, 1); editing = -1; draft = {}; $('#modal').classList.add('hidden'); render(); };
+$('#close').onclick = () => { editingBroadcast = null; editing = -1; draft = {}; $('#modal').classList.add('hidden'); };
 $('#fit-all').onclick = () => { if (overlays.length) map.setFitView(overlays, false, [70, 50, 70, 50], 16); else map.setZoomAndCenter(14, [104, 35]); };
 $('#search-go').onclick = () => {
   const q = $('#search').value.trim().toLowerCase();
@@ -192,7 +233,7 @@ const PAGE_SIZE = 10;
 let listPage = 1;
 function filteredRows() {
   const rows = data.map((item, index) => ({ item, index }));
-  if (deleteSelecting && currentUser?.role === 'admin') {
+  if (currentUser?.role === 'admin') {
     const ids = new Set(data.map(item => item.id));
     broadcastData.forEach((item, i) => { if (!ids.has(item.id)) rows.push({ item, index: -i - 1 }); });
   }

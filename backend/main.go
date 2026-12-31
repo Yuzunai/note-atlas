@@ -621,7 +621,7 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 	for id := range remaining {
 		delete(removed, id)
 	}
-	if len(removed) > 0 {
+	if current.Role == "admin" && len(removed) > 0 {
 		var publicRaw string
 		var publicTime int64
 		err = tx.QueryRow("SELECT annotations_json,updated_at FROM broadcast_maps WHERE id=1 AND deleted_at=0").Scan(&publicRaw, &publicTime)
