@@ -27,6 +27,7 @@ import (
 )
 
 const sessionTTL = 30 * 24 * time.Hour
+const sessionCookieName = "fieldmap_session"
 
 var (
 	usernamePattern  = regexp.MustCompile(`^[\p{L}\p{N}_.-]{3,32}$`)
@@ -49,8 +50,7 @@ type authRequest struct {
 	Password string `json:"password"`
 }
 type authResponse struct {
-	Token string `json:"token"`
-	User  user   `json:"user"`
+	User user `json:"user"`
 }
 type mapRequest struct {
 	Annotations []json.RawMessage `json:"annotations"`
@@ -208,6 +208,11 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			login(w, r)
 			return
 		}
+	case "/api/auth/refresh":
+		if r.Method == http.MethodPost {
+			refreshSession(w, r)
+			return
+		}
 	case "/api/auth/me", "/api/auth/logout", "/api/sync":
 		current, err := authenticatedUser(r)
 		if err != nil {
@@ -289,7 +294,8 @@ func register(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "注册成功但登录失败，请重新登录"})
 		return
 	}
-	writeJSON(w, http.StatusCreated, authResponse{Token: result, User: user{ID: id, Username: name}})
+	setSessionCookie(w, r, result)
+	writeJSON(w, http.StatusCreated, authResponse{User: user{ID: id, Username: name}})
 }
 func login(w http.ResponseWriter, r *http.Request) {
 	var req authRequest
@@ -327,7 +333,59 @@ func login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "登录失败，请稍后重试"})
 		return
 	}
-	writeJSON(w, http.StatusOK, authResponse{Token: token, User: found})
+	setSessionCookie(w, r, token)
+	writeJSON(w, http.StatusOK, authResponse{User: found})
+}
+
+func refreshSession(w http.ResponseWriter, r *http.Request) {
+	current, authErr := authenticatedUser(r)
+	if authErr != nil {
+		clearSessionCookie(w, r)
+		writeError(w, authErr)
+		return
+	}
+	token, ok := requestSessionToken(r)
+	if !ok {
+		clearSessionCookie(w, r)
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "登录已失效，请重新登录"})
+		return
+	}
+	hash := sha256.Sum256([]byte(token))
+	_, err := db.Exec("UPDATE sessions SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录状态刷新失败，请稍后重试"})
+		return
+	}
+	setSessionCookie(w, r, token)
+	writeJSON(w, http.StatusOK, authResponse{User: current})
+}
+
+func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		Expires:  time.Now().Add(sessionTTL),
+		MaxAge:   int(sessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 func validateUsername(input string) (string, string, *apiError) {
 	name := strings.TrimSpace(input)
@@ -372,10 +430,23 @@ func createSession(userID string) (string, error) {
 	_, err = db.Exec("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", hex.EncodeToString(hash[:]), userID, now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
 	return token, err
 }
+
+func requestSessionToken(r *http.Request) (string, bool) {
+	if cookie, err := r.Cookie(sessionCookieName); err == nil && len(cookie.Value) >= 40 {
+		return cookie.Value, true
+	}
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	token = strings.TrimSpace(token)
+	if ok && strings.EqualFold(scheme, "Bearer") && len(token) >= 40 {
+		return token, true
+	}
+	return "", false
+}
+
 func authenticatedUser(r *http.Request) (user, *apiError) {
 	var result user
-	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || len(token) < 40 {
+	token, ok := requestSessionToken(r)
+	if !ok {
 		return result, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
 	}
 	hash := sha256.Sum256([]byte(token))
@@ -387,11 +458,11 @@ func authenticatedUser(r *http.Request) (user, *apiError) {
 	return result, nil
 }
 func logout(w http.ResponseWriter, r *http.Request) {
-	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	if strings.EqualFold(scheme, "Bearer") {
+	if token, ok := requestSessionToken(r); ok {
 		hash := sha256.Sum256([]byte(token))
 		_, _ = db.Exec("DELETE FROM sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
 	}
+	clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 func readMap(w http.ResponseWriter, current user) {

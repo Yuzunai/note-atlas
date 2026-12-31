@@ -59,4 +59,4 @@ docker run --rm -p 8080:8080 \
 - `GET /api/amap-config`
 - `GET /healthz`
 
-登录后使用 `Authorization: Bearer <token>` 访问需要认证的接口。
+登录成功后，后端通过 `HttpOnly` Cookie 保存会话令牌；前端不会把令牌保存在 `localStorage`。Cookie 默认有效 30 天，应用启动时和每 12 小时调用 `POST /api/auth/refresh` 延长会话。刷新接口也接受旧版 `Authorization: Bearer <token>`，首次访问时会将旧令牌迁移到 Cookie。
