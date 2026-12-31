@@ -31,7 +31,6 @@ services:
       ADMIN_PASSWORD_FILE: /app/secrets/admin-password
       SQLITE_IMPORT_PATH: /app/import/fieldmap.sqlite
       SQLITE_LEGACY_PATH: /app/legacy-sqlite/fieldmap.sqlite
-      ADMIN_STATIC_DIR: /app/admin-dist
     ports:
       - "8080:8080"
     volumes:
@@ -41,6 +40,14 @@ services:
     depends_on:
       mariadb:
         condition: service_healthy
+    restart: unless-stopped
+
+  admin:
+    build: ./admin
+    ports:
+      - "8081:80"
+    depends_on:
+      - fieldmap
     restart: unless-stopped
 
 volumes:

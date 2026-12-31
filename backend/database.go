@@ -111,7 +111,8 @@ func initializeSQLiteSchema(database *sql.DB) error {
 		expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
 	);
 	CREATE TABLE IF NOT EXISTS admin_sessions (
-		token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+		token_hash TEXT PRIMARY KEY, user_id TEXT NULL REFERENCES users(id) ON DELETE CASCADE,
+		expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
 	);
 	CREATE TABLE IF NOT EXISTS user_maps (
 		user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -135,7 +136,10 @@ func initializeSQLiteSchema(database *sql.DB) error {
 	if err = ensureSQLiteColumn(database, "users", "role", "TEXT NOT NULL DEFAULT 'user'"); err != nil {
 		return err
 	}
-	return ensureSQLiteColumn(database, "users", "disabled", "INTEGER NOT NULL DEFAULT 0")
+	if err = ensureSQLiteColumn(database, "users", "disabled", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	return ensureSQLiteColumn(database, "admin_sessions", "user_id", "TEXT NULL REFERENCES users(id) ON DELETE CASCADE")
 }
 
 func ensureSQLiteColumn(database *sql.DB, table, column, definition string) error {
@@ -180,7 +184,9 @@ func initializeMariaDBSchema(database *sql.DB) error {
 			CONSTRAINT sessions_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS admin_sessions (
-			token_hash CHAR(64) PRIMARY KEY, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
+			token_hash CHAR(64) PRIMARY KEY, user_id VARCHAR(64) NULL,
+			expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL,
+			INDEX admin_sessions_user_id_idx (user_id)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		`CREATE TABLE IF NOT EXISTS user_maps (
 			user_id VARCHAR(64) PRIMARY KEY, annotations_json LONGTEXT NOT NULL,
@@ -206,7 +212,20 @@ func initializeMariaDBSchema(database *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return ensureMariaDBColumn(database, "admin_sessions", "user_id", "VARCHAR(64) NULL AFTER token_hash")
+}
+
+func ensureMariaDBColumn(database *sql.DB, table, column, definition string) error {
+	var count int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?`, table, column).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	_, err := database.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
+	return err
 }
 
 type importedUser struct {

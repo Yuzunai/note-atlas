@@ -10,9 +10,10 @@ app.innerHTML = `
       <div class="brand-mark">送</div>
       <p class="eyebrow">FIELD MAP · ADMIN</p>
       <h1>管理后台</h1>
-      <p class="muted">管理员账号登录后可管理账号、邀请码和广播标注。</p>
+      <p class="muted">管理员账号登录后可管理账号、邀请码和广播标注。后台登录状态与主应用分开保存。</p>
       <label>账号<input id="username" value="admin" autocomplete="username" required></label>
       <label>密码<input id="password" type="password" autocomplete="current-password" required></label>
+      <p class="password-help" style="margin:8px 0;color:#79867c;font-size:11px;line-height:1.5">未设置 ADMIN_PASSWORD 时，查看生成密码：<code style="white-space:normal;overflow-wrap:anywhere">docker compose logs fieldmap</code></p>
       <p class="message" id="login-message"></p>
       <button class="primary" id="login-button">登录后台</button>
     </form>
@@ -70,7 +71,9 @@ function showLogin(message = '') {
 
 async function enter(user) {
   if (!['admin', 'superadmin'].includes(user.role)) {
-    showLogin('这个账号没有后台权限。');
+    document.querySelector('#username').value = 'admin';
+    document.querySelector('#password').value = '';
+    showLogin('当前浏览器 Cookie 属于普通账号。请使用 admin 账号和管理员密码登录后台。');
     return;
   }
   state.user = user;
@@ -127,7 +130,7 @@ document.querySelector('#login-form').onsubmit = async event => {
   const button = document.querySelector('#login-button');
   button.disabled = true;
   try {
-    const { user } = await api('/api/auth/login', 'POST', {
+    const { user } = await api('/api/admin/auth/login', 'POST', {
       username: document.querySelector('#username').value.trim(),
       password: document.querySelector('#password').value,
     });
@@ -140,7 +143,7 @@ document.querySelector('#login-form').onsubmit = async event => {
 };
 
 document.querySelector('#logout').onclick = async () => {
-  try { await api('/api/auth/logout', 'POST'); } catch {}
+  try { await api('/api/admin/auth/logout', 'POST'); } catch {}
   state.user = null;
   showLogin('');
 };
@@ -227,4 +230,4 @@ document.querySelector('#clear-broadcast').onclick = async () => {
   try { await saveBroadcast([]); } catch (error) { tell(error.message, true); }
 };
 
-api('/api/auth/refresh', 'POST').then(({ user }) => enter(user)).catch(() => showLogin(''));
+api('/api/admin/auth/refresh', 'POST').then(({ user }) => enter(user)).catch(() => showLogin(''));

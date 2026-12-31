@@ -27,6 +27,7 @@ import (
 
 const sessionTTL = 30 * 24 * time.Hour
 const sessionCookieName = "fieldmap_session"
+const adminSessionCookieName = "fieldmap_admin_session"
 
 var (
 	usernamePattern  = regexp.MustCompile(`^[\p{L}\p{N}_.-]{3,32}$`)
@@ -77,10 +78,6 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthCheck)
 	mux.HandleFunc("/api/", handleAPI)
-	mux.HandleFunc("/admin", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/admin/", http.StatusPermanentRedirect)
-	})
-	mux.HandleFunc("/admin/", serveAdminApp)
 	mux.HandleFunc("/_AMapService/", handleAMapProxy)
 	mux.HandleFunc("/", serveApp)
 	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
@@ -161,6 +158,23 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"key": amapKey})
 		return
 	}
+	switch r.URL.Path {
+	case "/api/admin/auth/login":
+		if r.Method == http.MethodPost {
+			adminLogin(w, r)
+			return
+		}
+	case "/api/admin/auth/refresh":
+		if r.Method == http.MethodPost {
+			refreshAdminSession(w, r)
+			return
+		}
+	case "/api/admin/auth/logout":
+		if r.Method == http.MethodPost {
+			logoutAdmin(w, r)
+			return
+		}
+	}
 	if r.URL.Path == "/api/admin" || strings.HasPrefix(r.URL.Path, "/api/admin/") {
 		current, err := requireAdmin(r)
 		if err != nil {
@@ -186,7 +200,12 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			refreshSession(w, r)
 			return
 		}
-	case "/api/auth/me", "/api/auth/logout", "/api/sync":
+	case "/api/auth/logout":
+		if r.Method == http.MethodPost {
+			logout(w, r)
+			return
+		}
+	case "/api/auth/me", "/api/sync":
 		current, err := authenticatedUser(r)
 		if err != nil {
 			writeError(w, err)
@@ -196,11 +215,6 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		case "/api/auth/me":
 			if r.Method == http.MethodGet {
 				writeJSON(w, http.StatusOK, map[string]user{"user": current})
-				return
-			}
-		case "/api/auth/logout":
-			if r.Method == http.MethodPost {
-				logout(w, r)
 				return
 			}
 		case "/api/sync":
@@ -305,17 +319,7 @@ func login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key == "admin" {
-		if subtle.ConstantTimeCompare([]byte(req.Password), []byte(adminPassword)) != 1 {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
-			return
-		}
-		token, err := createAdminSession()
-		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": "登录失败，请稍后重试"})
-			return
-		}
-		setSessionCookie(w, r, token)
-		writeJSON(w, http.StatusOK, authResponse{User: user{ID: "admin", Username: "admin", Role: "superadmin"}})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "admin 账号只能登录管理后台"})
 		return
 	}
 	var found user
@@ -362,11 +366,7 @@ func refreshSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := sha256.Sum256([]byte(token))
-	table := "sessions"
-	if current.Role == "superadmin" {
-		table = "admin_sessions"
-	}
-	_, err := db.Exec("UPDATE "+table+" SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
+	_, err := db.Exec("UPDATE sessions SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录状态刷新失败，请稍后重试"})
 		return
@@ -376,11 +376,15 @@ func refreshSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	setNamedSessionCookie(w, r, sessionCookieName, "/", token)
+}
+
+func setNamedSessionCookie(w http.ResponseWriter, r *http.Request, name, cookiePath, token string) {
 	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
+		Name:     name,
 		Value:    token,
-		Path:     "/",
+		Path:     cookiePath,
 		Expires:  time.Now().Add(sessionTTL),
 		MaxAge:   int(sessionTTL.Seconds()),
 		HttpOnly: true,
@@ -390,11 +394,15 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 }
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	clearNamedSessionCookie(w, r, sessionCookieName, "/")
+}
+
+func clearNamedSessionCookie(w http.ResponseWriter, r *http.Request, name, cookiePath string) {
 	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
+		Name:     name,
 		Value:    "",
-		Path:     "/",
+		Path:     cookiePath,
 		MaxAge:   -1,
 		Expires:  time.Unix(0, 0),
 		HttpOnly: true,
@@ -446,7 +454,7 @@ func createSession(userID string) (string, error) {
 	return token, err
 }
 
-func createAdminSession() (string, error) {
+func createAdminSession(userID any) (string, error) {
 	bytes := make([]byte, 32)
 	if _, err := rand.Read(bytes); err != nil {
 		return "", err
@@ -458,7 +466,7 @@ func createAdminSession() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = db.Exec("INSERT INTO admin_sessions(token_hash,expires_at,created_at) VALUES(?,?,?)", hex.EncodeToString(hash[:]), now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
+	_, err = db.Exec("INSERT INTO admin_sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", hex.EncodeToString(hash[:]), userID, now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
 	return token, err
 }
 
@@ -481,21 +489,10 @@ func authenticatedUser(r *http.Request) (user, *apiError) {
 	}
 	hash := sha256.Sum256([]byte(token))
 	tokenHash := hex.EncodeToString(hash[:])
-	var adminExpires int64
-	err := db.QueryRow("SELECT expires_at FROM admin_sessions WHERE token_hash=?", tokenHash).Scan(&adminExpires)
-	if err == nil {
-		if adminExpires <= time.Now().UnixMilli() {
-			return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
-		}
-		return user{ID: "admin", Username: "admin", Role: "superadmin"}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return user{}, &apiError{http.StatusInternalServerError, "读取登录状态失败"}
-	}
 	var result user
 	var disabled int
 	var expires int64
-	err = db.QueryRow("SELECT users.id,users.username,users.role,users.disabled,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?", tokenHash).Scan(&result.ID, &result.Username, &result.Role, &disabled, &expires)
+	err := db.QueryRow("SELECT users.id,users.username,users.role,users.disabled,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?", tokenHash).Scan(&result.ID, &result.Username, &result.Role, &disabled, &expires)
 	if err != nil || expires <= time.Now().UnixMilli() || disabled != 0 {
 		return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
 	}
@@ -505,7 +502,6 @@ func logout(w http.ResponseWriter, r *http.Request) {
 	if token, ok := requestSessionToken(r); ok {
 		hash := sha256.Sum256([]byte(token))
 		_, _ = db.Exec("DELETE FROM sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
-		_, _ = db.Exec("DELETE FROM admin_sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
 	}
 	clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

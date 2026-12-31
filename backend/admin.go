@@ -2,8 +2,11 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,12 +81,128 @@ func logFatalAdminPassword() {
 }
 
 func requireAdmin(r *http.Request) (user, *apiError) {
-	current, err := authenticatedUser(r)
+	current, err := authenticatedAdmin(r)
 	if err != nil {
 		return user{}, err
 	}
 	if current.Role != "admin" && current.Role != "superadmin" {
 		return user{}, &apiError{http.StatusForbidden, "只有管理员可以使用后台"}
+	}
+	return current, nil
+}
+
+func adminLogin(w http.ResponseWriter, r *http.Request) {
+	var req authRequest
+	if err := decodeJSON(w, r, 16*1024, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	_, key, validationErr := validateUsername(req.Username)
+	if validationErr != nil {
+		writeError(w, validationErr)
+		return
+	}
+	if validationErr = validatePassword(req.Password); validationErr != nil {
+		writeError(w, validationErr)
+		return
+	}
+
+	var current user
+	var sessionUserID any
+	if key == "admin" {
+		if subtle.ConstantTimeCompare([]byte(req.Password), []byte(adminPassword)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
+			return
+		}
+		current = user{ID: "admin", Username: "admin", Role: "superadmin"}
+	} else {
+		var salt, stored string
+		var disabled int
+		err := db.QueryRow("SELECT id,username,password_salt,password_hash,role,disabled FROM users WHERE username_key=?", key).Scan(&current.ID, &current.Username, &salt, &stored, &current.Role, &disabled)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
+			return
+		}
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录失败，请稍后重试"})
+			return
+		}
+		if disabled != 0 {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "账号已被管理员禁用"})
+			return
+		}
+		computed, digestErr := passwordDigest(req.Password, salt)
+		if digestErr != nil || subtle.ConstantTimeCompare([]byte(computed), []byte(stored)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
+			return
+		}
+		if current.Role != "admin" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "这个账号没有后台权限"})
+			return
+		}
+		sessionUserID = current.ID
+	}
+	token, err := createAdminSession(sessionUserID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录失败，请稍后重试"})
+		return
+	}
+	setNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin", token)
+	writeJSON(w, http.StatusOK, authResponse{User: current})
+}
+
+func refreshAdminSession(w http.ResponseWriter, r *http.Request) {
+	current, authErr := authenticatedAdmin(r)
+	if authErr != nil {
+		clearNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin")
+		writeError(w, authErr)
+		return
+	}
+	cookie, err := r.Cookie(adminSessionCookieName)
+	if err != nil {
+		clearNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin")
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "后台登录已失效，请重新登录"})
+		return
+	}
+	hash := sha256.Sum256([]byte(cookie.Value))
+	_, err = db.Exec("UPDATE admin_sessions SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "后台登录状态刷新失败，请稍后重试"})
+		return
+	}
+	setNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin", cookie.Value)
+	writeJSON(w, http.StatusOK, authResponse{User: current})
+}
+
+func logoutAdmin(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(adminSessionCookieName); err == nil && len(cookie.Value) >= 40 {
+		hash := sha256.Sum256([]byte(cookie.Value))
+		_, _ = db.Exec("DELETE FROM admin_sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
+	}
+	clearNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func authenticatedAdmin(r *http.Request) (user, *apiError) {
+	cookie, err := r.Cookie(adminSessionCookieName)
+	if err != nil || len(cookie.Value) < 40 {
+		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
+	}
+	hash := sha256.Sum256([]byte(cookie.Value))
+	var userID sql.NullString
+	var expires int64
+	err = db.QueryRow("SELECT user_id,expires_at FROM admin_sessions WHERE token_hash=?", hex.EncodeToString(hash[:])).Scan(&userID, &expires)
+	if err != nil || expires <= time.Now().UnixMilli() {
+		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
+	}
+	if !userID.Valid {
+		return user{ID: "admin", Username: "admin", Role: "superadmin"}, nil
+	}
+	var current user
+	var disabled int
+	err = db.QueryRow("SELECT id,username,role,disabled FROM users WHERE id=?", userID.String).Scan(&current.ID, &current.Username, &current.Role, &disabled)
+	if err != nil || disabled != 0 || current.Role != "admin" {
+		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
 	}
 	return current, nil
 }
@@ -185,6 +304,7 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 		return
 	}
 	if len(parts) == 1 && r.Method == http.MethodDelete {
+		_, _ = db.Exec("DELETE FROM admin_sessions WHERE user_id=?", id)
 		if _, err = db.Exec("DELETE FROM users WHERE id=?", id); err != nil {
 			writeJSON(w, 500, map[string]string{"error": "删除用户失败"})
 			return
@@ -208,6 +328,9 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 			writeJSON(w, 500, map[string]string{"error": "更新管理员角色失败"})
 			return
 		}
+		if body.Role != "admin" {
+			_, _ = db.Exec("DELETE FROM admin_sessions WHERE user_id=?", id)
+		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
 	}
@@ -229,6 +352,7 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 		}
 		if body.Disabled {
 			_, _ = db.Exec("DELETE FROM sessions WHERE user_id=?", id)
+			_, _ = db.Exec("DELETE FROM admin_sessions WHERE user_id=?", id)
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
@@ -354,20 +478,4 @@ func writeBroadcastAnnotations(w http.ResponseWriter, r *http.Request, current u
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
-}
-
-func serveAdminApp(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.NotFound(w, r)
-		return
-	}
-	root := envOr("ADMIN_STATIC_DIR", filepath.Join("admin", "dist"))
-	if !filepath.IsAbs(root) {
-		if projectRoot := os.Getenv("FIELDMAP_ROOT"); projectRoot != "" {
-			root = filepath.Join(projectRoot, root)
-		} else {
-			root = resolveConfigPath(root)
-		}
-	}
-	serveStaticDirectory(w, r, root, "/admin/")
 }
