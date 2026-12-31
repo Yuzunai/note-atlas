@@ -304,7 +304,7 @@ func register(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	used, err := tx.Exec(`UPDATE invite_codes SET used_count=used_count+1
-		WHERE code=? AND revoked=0 AND (expires_at=0 OR expires_at>?) AND (max_uses=0 OR used_count<max_uses)`, strings.TrimSpace(req.InvitationCode), time.Now().UnixMilli())
+		WHERE code=? AND deleted_at=0 AND revoked=0 AND (expires_at=0 OR expires_at>?) AND (max_uses=0 OR used_count<max_uses)`, strings.TrimSpace(req.InvitationCode), time.Now().UnixMilli())
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "邀请码校验失败，请稍后重试"})
 		return
@@ -353,7 +353,7 @@ func login(w http.ResponseWriter, r *http.Request) {
 	var found user
 	var salt, stored string
 	var disabled int
-	err := db.QueryRow("SELECT id, username, password_salt, password_hash, role, disabled FROM users WHERE username_key = ?", key).Scan(&found.ID, &found.Username, &salt, &stored, &found.Role, &disabled)
+	err := db.QueryRow("SELECT id, username, password_salt, password_hash, role, disabled FROM users WHERE deleted_at=0 AND username_key = ?", key).Scan(&found.ID, &found.Username, &salt, &stored, &found.Role, &disabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
 		return
@@ -394,7 +394,7 @@ func refreshSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := sha256.Sum256([]byte(token))
-	_, err := db.Exec("UPDATE sessions SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
+	_, err := db.Exec("UPDATE sessions SET expires_at=? WHERE token_hash=? AND deleted_at=0", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录状态刷新失败，请稍后重试"})
 		return
@@ -474,7 +474,7 @@ func createSession(userID string) (string, error) {
 	token := base64.RawURLEncoding.EncodeToString(b)
 	hash := sha256.Sum256([]byte(token))
 	now := time.Now()
-	_, err := db.Exec("DELETE FROM sessions WHERE expires_at <= ?", now.UnixMilli())
+	_, err := db.Exec("UPDATE sessions SET deleted_at=expires_at WHERE deleted_at=0 AND expires_at <= ?", now.UnixMilli())
 	if err != nil {
 		return "", err
 	}
@@ -490,7 +490,7 @@ func createAdminSession(userID any) (string, error) {
 	token := base64.RawURLEncoding.EncodeToString(bytes)
 	hash := sha256.Sum256([]byte(token))
 	now := time.Now()
-	_, err := db.Exec("DELETE FROM admin_sessions WHERE expires_at<=?", now.UnixMilli())
+	_, err := db.Exec("UPDATE admin_sessions SET deleted_at=expires_at WHERE deleted_at=0 AND expires_at<=?", now.UnixMilli())
 	if err != nil {
 		return "", err
 	}
@@ -520,7 +520,7 @@ func authenticatedUser(r *http.Request) (user, *apiError) {
 	var result user
 	var disabled int
 	var expires int64
-	err := db.QueryRow("SELECT users.id,users.username,users.role,users.disabled,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?", tokenHash).Scan(&result.ID, &result.Username, &result.Role, &disabled, &expires)
+	err := db.QueryRow("SELECT users.id,users.username,users.role,users.disabled,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.deleted_at=0 AND users.deleted_at=0", tokenHash).Scan(&result.ID, &result.Username, &result.Role, &disabled, &expires)
 	if err != nil || expires <= time.Now().UnixMilli() || disabled != 0 {
 		return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
 	}
@@ -529,7 +529,7 @@ func authenticatedUser(r *http.Request) (user, *apiError) {
 func logout(w http.ResponseWriter, r *http.Request) {
 	if token, ok := requestSessionToken(r); ok {
 		hash := sha256.Sum256([]byte(token))
-		_, _ = db.Exec("DELETE FROM sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
+		_, _ = db.Exec("UPDATE sessions SET deleted_at=1 WHERE token_hash=?", hex.EncodeToString(hash[:]))
 	}
 	clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -537,7 +537,7 @@ func logout(w http.ResponseWriter, r *http.Request) {
 func readMap(w http.ResponseWriter, current user) {
 	var raw string
 	var updated int64
-	err := db.QueryRow("SELECT annotations_json,updated_at FROM user_maps WHERE user_id=?", current.ID).Scan(&raw, &updated)
+	err := db.QueryRow("SELECT annotations_json,updated_at FROM user_maps WHERE deleted_at=0 AND user_id=?", current.ID).Scan(&raw, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		raw = "[]"
 		updated = 0
@@ -576,14 +576,14 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 		return
 	}
 	var previous int64
-	_ = db.QueryRow("SELECT updated_at FROM user_maps WHERE user_id=?", current.ID).Scan(&previous)
+	_ = db.QueryRow("SELECT updated_at FROM user_maps WHERE deleted_at=0 AND user_id=?", current.ID).Scan(&previous)
 	updated := time.Now().UnixMilli()
 	if updated <= previous {
 		updated = previous + 1
 	}
-	query := `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at`
+	query := `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at,deleted_at=0`
 	if dbDriver == "mysql" {
-		query = `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at)`
+		query = `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at),deleted_at=0`
 	}
 	_, err = db.Exec(query, current.ID, string(raw), updated)
 	if err != nil {

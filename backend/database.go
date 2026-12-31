@@ -146,7 +146,15 @@ func initializeSQLiteSchema(database *sql.DB) error {
 	if err = ensureSQLiteColumn(database, "users", "disabled", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
-	return ensureSQLiteColumn(database, "admin_sessions", "user_id", "TEXT NULL REFERENCES users(id) ON DELETE CASCADE")
+	if err = ensureSQLiteColumn(database, "admin_sessions", "user_id", "TEXT NULL REFERENCES users(id) ON DELETE CASCADE"); err != nil {
+		return err
+	}
+	for _, table := range []string{"users", "sessions", "admin_sessions", "invite_codes", "user_maps", "broadcast_maps"} {
+		if err = ensureSQLiteColumn(database, table, "deleted_at", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func ensureSQLiteColumn(database *sql.DB, table, column, definition string) error {
@@ -219,7 +227,15 @@ func initializeMariaDBSchema(database *sql.DB) error {
 			return err
 		}
 	}
-	return ensureMariaDBColumn(database, "admin_sessions", "user_id", "VARCHAR(64) NULL AFTER token_hash")
+	if err := ensureMariaDBColumn(database, "admin_sessions", "user_id", "VARCHAR(64) NULL AFTER token_hash"); err != nil {
+		return err
+	}
+	for _, table := range []string{"users", "sessions", "admin_sessions", "invite_codes", "user_maps", "broadcast_maps"} {
+		if err := ensureMariaDBColumn(database, table, "deleted_at", "BIGINT NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func ensureMariaDBColumn(database *sql.DB, table, column, definition string) error {

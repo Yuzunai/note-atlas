@@ -118,7 +118,7 @@ func adminLogin(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var salt, stored string
 		var disabled int
-		err := db.QueryRow("SELECT id,username,password_salt,password_hash,role,disabled FROM users WHERE username_key=?", key).Scan(&current.ID, &current.Username, &salt, &stored, &current.Role, &disabled)
+		err := db.QueryRow("SELECT id,username,password_salt,password_hash,role,disabled FROM users WHERE deleted_at=0 AND username_key=?", key).Scan(&current.ID, &current.Username, &salt, &stored, &current.Role, &disabled)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
 			return
@@ -165,7 +165,7 @@ func refreshAdminSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := sha256.Sum256([]byte(cookie.Value))
-	_, err = db.Exec("UPDATE admin_sessions SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
+	_, err = db.Exec("UPDATE admin_sessions SET expires_at=? WHERE token_hash=? AND deleted_at=0", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "后台登录状态刷新失败，请稍后重试"})
 		return
@@ -177,7 +177,7 @@ func refreshAdminSession(w http.ResponseWriter, r *http.Request) {
 func logoutAdmin(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(adminSessionCookieName); err == nil && len(cookie.Value) >= 40 {
 		hash := sha256.Sum256([]byte(cookie.Value))
-		_, _ = db.Exec("DELETE FROM admin_sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
+		_, _ = db.Exec("UPDATE admin_sessions SET deleted_at=1 WHERE token_hash=?", hex.EncodeToString(hash[:]))
 	}
 	clearNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -191,7 +191,7 @@ func authenticatedAdmin(r *http.Request) (user, *apiError) {
 	hash := sha256.Sum256([]byte(cookie.Value))
 	var userID sql.NullString
 	var expires int64
-	err = db.QueryRow("SELECT user_id,expires_at FROM admin_sessions WHERE token_hash=?", hex.EncodeToString(hash[:])).Scan(&userID, &expires)
+	err = db.QueryRow("SELECT user_id,expires_at FROM admin_sessions WHERE deleted_at=0 AND token_hash=?", hex.EncodeToString(hash[:])).Scan(&userID, &expires)
 	if err != nil || expires <= time.Now().UnixMilli() {
 		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
 	}
@@ -200,7 +200,7 @@ func authenticatedAdmin(r *http.Request) (user, *apiError) {
 	}
 	var current user
 	var disabled int
-	err = db.QueryRow("SELECT id,username,role,disabled FROM users WHERE id=?", userID.String).Scan(&current.ID, &current.Username, &current.Role, &disabled)
+	err = db.QueryRow("SELECT id,username,role,disabled FROM users WHERE deleted_at=0 AND id=?", userID.String).Scan(&current.ID, &current.Username, &current.Role, &disabled)
 	if err != nil || disabled != 0 || current.Role != "admin" {
 		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
 	}
@@ -242,7 +242,7 @@ func handleAdminAPI(w http.ResponseWriter, r *http.Request, current user) {
 }
 
 func listAdminUsers(w http.ResponseWriter) {
-	rows, err := db.Query("SELECT id,username,role,disabled,created_at FROM users ORDER BY created_at DESC")
+	rows, err := db.Query("SELECT id,username,role,disabled,created_at FROM users WHERE deleted_at=0 ORDER BY created_at DESC")
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "读取用户列表失败"})
 		return
@@ -278,7 +278,7 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 		return
 	}
 	var role string
-	err = db.QueryRow("SELECT role FROM users WHERE id=?", id).Scan(&role)
+	err = db.QueryRow("SELECT role FROM users WHERE deleted_at=0 AND id=?", id).Scan(&role)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, 404, map[string]string{"error": "用户不存在"})
 		return
@@ -296,8 +296,24 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 		return
 	}
 	if len(parts) == 1 && r.Method == http.MethodDelete {
-		_, _ = db.Exec("DELETE FROM admin_sessions WHERE user_id=?", id)
-		if _, err = db.Exec("DELETE FROM users WHERE id=?", id); err != nil {
+		tx, beginErr := db.Begin()
+		if beginErr != nil {
+			writeJSON(w, 500, map[string]string{"error": "删除用户失败"})
+			return
+		}
+		defer tx.Rollback()
+		now := time.Now().UnixMilli()
+		for _, table := range []string{"sessions", "admin_sessions", "user_maps"} {
+			if _, err = tx.Exec("UPDATE "+table+" SET deleted_at=? WHERE user_id=? AND deleted_at=0", now, id); err != nil {
+				writeJSON(w, 500, map[string]string{"error": "删除用户失败"})
+				return
+			}
+		}
+		if _, err = tx.Exec("UPDATE users SET deleted_at=? WHERE id=? AND deleted_at=0", now, id); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "删除用户失败"})
+			return
+		}
+		if err = tx.Commit(); err != nil {
 			writeJSON(w, 500, map[string]string{"error": "删除用户失败"})
 			return
 		}
@@ -321,7 +337,7 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 			return
 		}
 		if body.Role != "admin" {
-			_, _ = db.Exec("DELETE FROM admin_sessions WHERE user_id=?", id)
+			_, _ = db.Exec("UPDATE admin_sessions SET deleted_at=1 WHERE user_id=?", id)
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
@@ -343,8 +359,8 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 			return
 		}
 		if body.Disabled {
-			_, _ = db.Exec("DELETE FROM sessions WHERE user_id=?", id)
-			_, _ = db.Exec("DELETE FROM admin_sessions WHERE user_id=?", id)
+			_, _ = db.Exec("UPDATE sessions SET deleted_at=1 WHERE user_id=?", id)
+			_, _ = db.Exec("UPDATE admin_sessions SET deleted_at=1 WHERE user_id=?", id)
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
@@ -353,7 +369,7 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 }
 
 func listInvites(w http.ResponseWriter) {
-	rows, err := db.Query("SELECT code,created_at,expires_at,max_uses,used_count,revoked FROM invite_codes ORDER BY created_at DESC")
+	rows, err := db.Query("SELECT code,created_at,expires_at,max_uses,used_count,revoked FROM invite_codes WHERE deleted_at=0 ORDER BY created_at DESC")
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "读取邀请码失败"})
 		return
@@ -412,7 +428,7 @@ func deleteRevokedInvite(w http.ResponseWriter, code string) {
 		writeJSON(w, 400, map[string]string{"error": "邀请码格式错误"})
 		return
 	}
-	result, err := db.Exec("DELETE FROM invite_codes WHERE code=? AND (revoked=1 OR (expires_at>0 AND expires_at<=?) OR (max_uses>0 AND used_count>=max_uses))", code, time.Now().UnixMilli())
+	result, err := db.Exec("UPDATE invite_codes SET deleted_at=1 WHERE deleted_at=0 AND code=? AND (revoked=1 OR (expires_at>0 AND expires_at<=?) OR (max_uses>0 AND used_count>=max_uses))", code, time.Now().UnixMilli())
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "删除邀请码失败"})
 		return
@@ -431,7 +447,7 @@ func revokeInvite(w http.ResponseWriter, r *http.Request, code string) {
 		writeJSON(w, 400, map[string]string{"error": "邀请码格式错误"})
 		return
 	}
-	result, err := db.Exec("UPDATE invite_codes SET revoked=1 WHERE code=?", code)
+	result, err := db.Exec("UPDATE invite_codes SET revoked=1 WHERE deleted_at=0 AND code=?", code)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "撤销邀请码失败"})
 		return
@@ -447,7 +463,7 @@ func revokeInvite(w http.ResponseWriter, r *http.Request, code string) {
 func readBroadcastAnnotations() ([]json.RawMessage, int64, string, error) {
 	var raw, updatedBy string
 	var updatedAt int64
-	err := db.QueryRow("SELECT annotations_json,updated_at,updated_by FROM broadcast_maps WHERE id=1").Scan(&raw, &updatedAt, &updatedBy)
+	err := db.QueryRow("SELECT annotations_json,updated_at,updated_by FROM broadcast_maps WHERE deleted_at=0 AND id=1").Scan(&raw, &updatedAt, &updatedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return []json.RawMessage{}, 0, "", nil
 	}
@@ -479,9 +495,9 @@ func writeBroadcastAnnotations(w http.ResponseWriter, r *http.Request, current u
 		writeJSON(w, 400, map[string]string{"error": "广播标注格式不正确"})
 		return
 	}
-	query := `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by`
+	query := `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,deleted_at=0`
 	if dbDriver == "mysql" {
-		query = `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at),updated_by=VALUES(updated_by)`
+		query = `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at),updated_by=VALUES(updated_by),deleted_at=0`
 	}
 	_, err = db.Exec(query, string(raw), time.Now().UnixMilli(), current.ID)
 	if err != nil {

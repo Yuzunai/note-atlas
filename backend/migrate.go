@@ -13,12 +13,12 @@ import (
 
 // Parent rows first for inserts, last for deletes. migration_state is local to each database.
 var migrationTables = []struct{ name, columns string }{
-	{"users", "id,username,username_key,password_salt,password_hash,created_at,role,disabled"},
-	{"sessions", "token_hash,user_id,expires_at,created_at"},
-	{"admin_sessions", "token_hash,user_id,expires_at,created_at"},
-	{"user_maps", "user_id,annotations_json,updated_at"},
-	{"invite_codes", "code,created_by,created_at,expires_at,max_uses,used_count,revoked"},
-	{"broadcast_maps", "id,annotations_json,updated_at,updated_by"},
+	{"users", "id,username,username_key,password_salt,password_hash,created_at,role,disabled,deleted_at"},
+	{"sessions", "token_hash,user_id,expires_at,created_at,deleted_at"},
+	{"admin_sessions", "token_hash,user_id,expires_at,created_at,deleted_at"},
+	{"user_maps", "user_id,annotations_json,updated_at,deleted_at"},
+	{"invite_codes", "code,created_by,created_at,expires_at,max_uses,used_count,revoked,deleted_at"},
+	{"broadcast_maps", "id,annotations_json,updated_at,updated_by,deleted_at"},
 }
 
 func migrate(args []string) error {
@@ -59,6 +59,10 @@ func migrate(args []string) error {
 			return err
 		}
 		source = db
+		if err = initializeMariaDBSchema(source); err != nil {
+			source.Close()
+			return err
+		}
 	}
 	defer source.Close()
 	src, err := source.Begin()
@@ -110,7 +114,7 @@ func migrate(args []string) error {
 			return fmt.Errorf("备份失败: %w", err)
 		}
 		for i := len(migrationTables) - 1; i >= 0; i-- {
-			if _, err = dst.Exec("DELETE FROM " + migrationTables[i].name); err != nil {
+			if _, err = dst.Exec("UPDATE "+migrationTables[i].name+" SET deleted_at=? WHERE deleted_at=0", time.Now().UnixMilli()); err != nil {
 				return err
 			}
 		}
@@ -159,7 +163,7 @@ func migrationCounts(tx *sql.Tx, label string) (int64, error) {
 	var total int64
 	for _, t := range migrationTables {
 		var count int64
-		if err := tx.QueryRow("SELECT COUNT(*) FROM " + t.name).Scan(&count); err != nil {
+		if err := tx.QueryRow("SELECT COUNT(*) FROM " + t.name + " WHERE deleted_at=0").Scan(&count); err != nil {
 			return 0, fmt.Errorf("%s %s: %w", label, t.name, err)
 		}
 		fmt.Printf("%s %s %d\n", label, t.name, count)
@@ -222,6 +226,23 @@ func copyMigrationTable(src, dst *sql.Tx, table, columns string) error {
 	}
 	defer rows.Close()
 	size := strings.Count(columns, ",") + 1
+	// Update matching primary keys so replacement preserves tombstones.
+	names := strings.Split(columns, ",")
+	key := names[0]
+	assignments := make([]string, len(names))
+	for i, name := range names {
+		assignments[i] = name + "=?"
+	}
+	update, err := dst.Prepare("UPDATE " + table + " SET " + strings.Join(assignments, ",") + " WHERE " + key + "=?")
+	if err != nil {
+		return err
+	}
+	defer update.Close()
+	exists, err := dst.Prepare("SELECT COUNT(*) FROM " + table + " WHERE " + key + "=?")
+	if err != nil {
+		return err
+	}
+	defer exists.Close()
 	stmt, err := dst.Prepare("INSERT INTO " + table + " (" + columns + ") VALUES (?" + strings.Repeat(",?", size-1) + ")")
 	if err != nil {
 		return err
@@ -231,7 +252,7 @@ func copyMigrationTable(src, dst *sql.Tx, table, columns string) error {
 	for i := range values {
 		ptrs[i] = &values[i]
 	}
-	var copied, actual int64
+	var copied, actual, sourceActive int64
 	for rows.Next() {
 		if err = rows.Scan(ptrs...); err != nil {
 			return err
@@ -242,19 +263,31 @@ func copyMigrationTable(src, dst *sql.Tx, table, columns string) error {
 				values[i] = string(b)
 			}
 		}
-		if _, err = stmt.Exec(values...); err != nil {
+		var found int
+		if err = exists.QueryRow(values[0]).Scan(&found); err != nil {
+			return err
+		}
+		if found > 0 {
+			_, err = update.Exec(append(values, values[0])...)
+		} else {
+			_, err = stmt.Exec(values...)
+		}
+		if err != nil {
 			return fmt.Errorf("第 %d 行: %w", copied+1, err)
 		}
 		copied++
+		if values[len(values)-1] == int64(0) {
+			sourceActive++
+		}
 	}
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	if err = dst.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&actual); err != nil {
+	if err = dst.QueryRow("SELECT COUNT(*) FROM " + table + " WHERE deleted_at=0").Scan(&actual); err != nil {
 		return err
 	}
-	if actual != copied {
-		return fmt.Errorf("写入 %d 行，读回 %d 行", copied, actual)
+	if actual != sourceActive {
+		return fmt.Errorf("有效记录预期 %d 行，读回 %d 行", sourceActive, actual)
 	}
 	return nil
 }
