@@ -8,7 +8,7 @@ const $ = s => document.querySelector(s);
 const app = document.querySelector('#app');
 app.innerHTML = `<header><div class="brand"><span class="logo">送</span><div><b>送单地图</b><small>地图区域 · 自定义标注</small></div></div><div class="header-actions"><button class="sync" id="sync" title="登录后可编辑和同步标注">● <span>登录同步</span></button><button class="logout hidden" id="main-logout" type="button">退出登录</button><button class="default-color-button" id="edit-default-color" type="button" title="编辑默认颜色" aria-label="编辑默认颜色"><i></i>编辑</button></div></header>
 <main><section class="map-wrap"><div id="map"></div><div class="map-top"><div class="search">⌕ <input id="search" placeholder="搜索标注文字或备注" autocomplete="off"><button id="search-go">定位</button></div><button id="layers" class="round" title="切换地图样式">▤</button></div><div class="map-status" id="status"><i></i>地图加载中</div><div class="zoom-tools"><button id="locate" title="定位到我">◎</button></div><div id="drawbar" class="drawbar hidden"><span id="drawhint">点击地图添加顶点</span><button id="undo">撤销</button><button id="finish">完成</button><button id="cancel-draw">取消</button></div></section>
-<section class="drawer"><div class="grab"></div><div class="drawer-head"><div><h1>地图标注</h1><p><span id="count">0</span> 条 · <span id="storage-mode">只读浏览</span></p></div><div><button class="export" id="export">导出</button><button class="export" id="import">导入</button><input id="file" type="file" accept=".json,.geojson,.kml,application/json,application/vnd.google-earth.kml+xml" hidden></div></div><div class="tools"><button data-mode="point" class="active"><span>●</span>标记地点</button><button data-mode="area"><span>⬡</span>标注区域</button><button data-mode="building"><span>▦</span>标注楼栋</button></div><div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div><div class="color-row"><span>默认颜色</span><div id="draw-palette"></div></div><div class="list-toolbar"><b>最近标注</b><button id="fit-all">显示全部</button></div><div id="list" class="list"></div><div class="foot"><span id="foot-help">拖动地图浏览 · 登录后可编辑标注</span><span>高德在线地图</span></div></section></main>
+<section class="drawer"><div class="grab"></div><div class="drawer-head"><div><h1>地图标注</h1><p><span id="count">0</span> 条 · <span id="storage-mode">只读浏览</span></p></div><div><button class="export" id="export">导出</button><button class="export" id="import">导入</button><input id="file" type="file" accept=".json,.geojson,.kml,application/json,application/vnd.google-earth.kml+xml" hidden></div></div><div class="tools"><button data-mode="point" class="active"><span>●</span>标记地点</button><button data-mode="area"><span>⬡</span>标注区域</button><button data-mode="building"><span>▦</span>标注楼栋</button></div><div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div><div class="color-row"><span>默认颜色</span><div id="draw-palette"></div></div><div class="list-toolbar"><b>最近标注</b><div><button id="publish-map" hidden>广播</button><button id="submit-broadcast" hidden>提交</button><button id="cancel-broadcast" hidden>取消</button><button id="fit-all">显示全部</button></div></div><div id="list" class="list"></div><div class="foot"><span id="foot-help">拖动地图浏览 · 登录后可编辑标注</span><span>高德在线地图</span></div></section></main>
 <div class="modal hidden" id="modal"><div class="sheet"><div class="sheet-title"><div><h2 id="modal-heading">标注内容</h2><p id="modal-subtitle">自定义文字、颜色和备注</p></div><button id="close" aria-label="关闭">×</button></div><label>地图上显示的文字<input id="title" placeholder="例如：小区东门、3号楼、好送" maxlength="48"></label><label>备注<textarea id="note" placeholder="门禁、楼层、电梯、送达经验等" rows="3" maxlength="400"></textarea></label><div class="colors"><span>标注颜色</span><div id="palette"></div></div><div class="modal-actions"><button class="delete hidden" id="delete">删除标注</button><button class="save" id="save">保存标注</button></div></div></div>
 <div class="modal hidden" id="palette-editor-modal"><div class="sheet palette-editor-sheet"><div class="sheet-title"><div><h2>编辑常用颜色</h2><p>修改后会更新标注颜色选项</p></div><button id="palette-editor-close" aria-label="关闭">×</button></div><div class="palette-editor-grid" id="palette-editor-grid"></div><div class="modal-actions palette-editor-actions"><button class="delete" id="palette-reset">恢复初始色</button><button class="export" id="palette-cancel">取消</button><button class="save" id="palette-save">保存颜色</button></div></div></div>
 <div class="modal hidden" id="help-modal"><div class="sheet"><div class="sheet-title"><h2>怎么用</h2><button id="help-close">×</button></div><p class="help-copy">地点：点地图放置文字标记，可拖动调整。区域和楼栋：逐点勾勒边界，点“完成”后填写文字、颜色和备注。点已有标记可以编辑或删除。</p><p class="help-copy">地图和地址搜索需要联网。标注保存在当前设备浏览器中；导入/导出支持 GeoJSON 与 KML 点和区域。</p></div></div>
@@ -56,7 +56,7 @@ function addBroadcastPolygon(x) { const path = x.latlng.map(p => [p[1], p[0]]); 
 function addBroadcastOverlay(x) { if (!Array.isArray(x.latlng)) return; if ((x.type === 'area' || x.type === 'building') && x.latlng.length >= 3) addBroadcastPolygon(x); else if (x.type === 'point' && x.latlng.length >= 2) addBroadcastPoint(x); }
 function addPointMarker(x, i) { const node = document.createElement('div'); node.className = currentUser ? 'custom-pin' : 'custom-pin readonly-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 120, draggable: Boolean(currentUser) }); marker.on('click', () => { if (currentUser) openEditor(i); }); marker.on('dragend', e => { if (!currentUser) return; data[i].latlng = [e.lnglat.getLat(), e.lnglat.getLng()]; data[i].coordSystem = 'GCJ02'; data[i].updatedAt = Date.now(); persist(); }); overlays.push(marker); return marker; }
 function addPolygon(x, i) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, fillColor: itemColor(x), fillOpacity: .24, zIndex: 90 }); polygon.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px solid white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(text); }
-function render() { if (!map) return; if (overlays.length) map.remove(overlays); if (broadcastOverlays.length) map.remove(broadcastOverlays); overlays = []; broadcastOverlays = []; broadcastData.forEach(addBroadcastOverlay); data.forEach((x, i) => { if (x.type === 'area' || x.type === 'building') addPolygon(x, i); else addPointMarker(x, i); }); if (broadcastOverlays.length) map.add(broadcastOverlays); if (overlays.length) map.add(overlays); $('#count').textContent = data.length; $('#list').innerHTML = data.map((x, i) => `<article data-i="${i}"><i class="row-dot" style="background:${esc(itemColor(x))}"></i><div><b>${esc(itemTitle(x))}</b><small>${kindLabel(x)}${x.note ? ` · ${esc(x.note)}` : ''}</small></div>${currentUser ? '<button class="row-edit">编辑</button>' : ''}</article>`).join('') || '<div class="empty">还没有标注。登录后可添加标注。</div>'; document.querySelectorAll('#list article').forEach(el => { const i = +el.dataset.i; el.onclick = e => e.target.closest('.row-edit') ? openEditor(i) : focusItem(i); }); persist(); }
+function render() { if (!map) return; if (overlays.length) map.remove(overlays); if (broadcastOverlays.length) map.remove(broadcastOverlays); overlays = []; broadcastOverlays = []; broadcastData.forEach(addBroadcastOverlay); data.forEach((x, i) => { if (x.type === 'area' || x.type === 'building') addPolygon(x, i); else addPointMarker(x, i); }); if (broadcastOverlays.length) map.add(broadcastOverlays); if (overlays.length) map.add(overlays); $('#count').textContent = data.length; $('#list').innerHTML = data.map((x, i) => `<article data-i="${i}">${broadcastSelecting && currentUser?.role === 'admin' ? '<input class="broadcast-select" type="checkbox" aria-label="选择广播标注">' : ''}<i class="row-dot" style="background:${esc(itemColor(x))}"></i><div><b>${esc(itemTitle(x))}</b><small>${kindLabel(x)}${x.note ? ` · ${esc(x.note)}` : ''}</small></div>${currentUser ? '<button class="row-edit">编辑</button>' : ''}</article>`).join('') || '<div class="empty">还没有标注。登录后可添加标注。</div>'; document.querySelectorAll('#list article').forEach(el => { const i = +el.dataset.i; const check = el.querySelector('.broadcast-select'); if (check) { const id = data[i].id; check.checked = selectedBroadcast.has(id); check.onchange = () => check.checked ? selectedBroadcast.add(id) : selectedBroadcast.delete(id); check.onclick = e => e.stopPropagation(); } el.onclick = e => e.target.closest('.row-edit') ? openEditor(i) : focusItem(i); }); persist(); }
 function focusItem(i) { const x = data[i]; if (!x) return; if (x.type === 'point') map.setZoomAndCenter(17, [x.latlng[1], x.latlng[0]]); else { const path = x.latlng.map(p => [p[1], p[0]]); map.setFitView([new AMap.Polygon({ path })], false, [70, 50, 70, 50], 17); } if (innerWidth <= 700) $('.drawer').classList.add('peek'); }
 function setColor(c) { selectedColor = c; localStorage.setItem('fieldmap-default-color', c); $('#edit-default-color').style.setProperty('--default-color', c); document.querySelectorAll('#draw-palette button[data-color], #palette button[data-color]').forEach(b => b.classList.toggle('sel', b.dataset.color === c)); if (mode !== 'point' && vertices.length) updatePreview(); }
 function renderPalette(el) { el.innerHTML = ''; COLORS.forEach(c => { const b = document.createElement('button'); b.dataset.color = c; b.style.background = c; b.title = c; b.onclick = () => setColor(c); el.append(b); }); }
@@ -99,21 +99,42 @@ async function start() { try { const r = await fetch('/api/amap-config'); if (!r
 
 window.addEventListener('offline', () => status('离线 · 高德底图需要网络'));
 setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; try { const remote = await apiRequest('/api/sync'); const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
+
+let broadcastSelecting = false;
+const selectedBroadcast = new Set();
+function updatePublishAccess() {
+  const allowed = currentUser?.role === 'admin';
+  if (!allowed) { broadcastSelecting = false; selectedBroadcast.clear(); }
+  $('#publish-map').hidden = !allowed || broadcastSelecting;
+  $('#submit-broadcast').hidden = !allowed || !broadcastSelecting;
+  $('#cancel-broadcast').hidden = !allowed || !broadcastSelecting;
+}
+function endBroadcastSelection() {
+  broadcastSelecting = false;
+  selectedBroadcast.clear();
+  updatePublishAccess();
+  render();
+}
+$('#publish-map').onclick = () => {
+  if (currentUser?.role !== 'admin') return;
+  broadcastSelecting = true;
+  selectedBroadcast.clear();
+  updatePublishAccess();
+  render();
+};
+$('#cancel-broadcast').onclick = endBroadcastSelection;
+$('#submit-broadcast').onclick = async () => {
+  if (currentUser?.role !== 'admin' || !broadcastSelecting) return;
+  const annotations = data.filter(item => selectedBroadcast.has(item.id));
+  if (!annotations.length) { status('请先选择要广播的标注'); return; }
+  if (!confirm(`发布所选 ${annotations.length} 条标注并替换现有广播？`)) return;
+  try {
+    await apiRequest('/api/broadcast', 'PUT', { annotations });
+    endBroadcastSelection();
+    await loadPublicMap();
+    status('广播已更新', true);
+  } catch { status('广播失败'); }
+};
+
 updateAccessMode();
 start();
-
-const publishButton = document.createElement('button');
-publishButton.textContent = '广播当前标注';
-publishButton.className = 'export';
-publishButton.id = 'publish-map';
-document.querySelector('.drawer-head > div:last-child').append(publishButton);
-function updatePublishAccess() { publishButton.hidden = currentUser?.role !== 'admin'; }
-updatePublishAccess();
-publishButton.onclick = async () => {
-  if (currentUser?.role !== 'admin' || !confirm(`将当前 ${data.length} 条标注发布为公共广播？现有广播将被替换。`)) return;
-  try {
-    await apiRequest('/api/broadcast', 'PUT', { annotations: data });
-    await loadPublicMap();
-    status('广播已更新');
-  } catch (error) { status('广播失败'); }
-};

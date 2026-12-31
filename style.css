@@ -25,3 +25,7 @@ header{position:relative}.default-color-button{position:absolute;right:151px;top
 .auth-card label.hidden{display:none}
 .auth-card{position:relative}.auth-dismiss{position:absolute;top:12px;right:14px;border:0;background:transparent;color:#819087;font-size:24px;line-height:1;cursor:pointer}.tools button:disabled,#import:disabled,#edit-default-color:disabled,#draw-palette button:disabled,#palette button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .custom-pin.readonly-pin{cursor:default}
+
+#publish-map[hidden],#submit-broadcast[hidden],#cancel-broadcast[hidden]{display:none}
+.list-toolbar>div{display:flex;gap:6px;align-items:center}
+.broadcast-select{width:18px;height:18px;flex-shrink:0;accent-color:#527c5f;cursor:pointer}
