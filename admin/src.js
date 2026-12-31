@@ -1,3 +1,4 @@
+import { ask, notify } from './dialogs.js';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -156,7 +157,7 @@ document.querySelector('#invite-list').onclick = async event => {
   }
   const remove = event.target.closest('[data-delete-invite]');
   if (remove) {
-    if (!confirm('永久删除这个已失效的邀请码？')) return;
+    if (!await ask('删除这个已失效的邀请码？')) return;
     try {
       await api(`/api/admin/invites/${encodeURIComponent(remove.dataset.deleteInvite)}/purge`, 'DELETE');
       await loadInvites();
@@ -165,7 +166,7 @@ document.querySelector('#invite-list').onclick = async event => {
     return;
   }
   const revoke = event.target.closest('[data-revoke]');
-  if (!revoke || !confirm('撤销这个邀请码？')) return;
+  if (!revoke || !await ask('撤销这个邀请码？')) return;
   try { await api(`/api/admin/invites/${encodeURIComponent(revoke.dataset.revoke)}`, 'DELETE'); await loadInvites(); }
   catch (error) { tell(error.message, true); }
 };
@@ -178,11 +179,11 @@ document.querySelector('#user-list').onclick = async event => {
   const action = button.dataset.action;
   try {
     if (action === 'delete') {
-      if (!confirm(`永久删除账号“${record.username}”及其标注？`)) return;
+      if (!await ask(`删除账号“${record.username}”及其标注？`)) return;
       await api(`/api/admin/users/${encodeURIComponent(record.id)}`, 'DELETE');
     } else if (action === 'role') {
       const role = record.role === 'admin' ? 'user' : 'admin';
-      if (!confirm(`${role === 'admin' ? '授予' : '取消'} ${record.username} 的管理员身份？`)) return;
+      if (!await ask(`${role === 'admin' ? '授予' : '取消'} ${record.username} 的管理员身份？`)) return;
       await api(`/api/admin/users/${encodeURIComponent(record.id)}/role`, 'POST', { role });
     } else {
       await api(`/api/admin/users/${encodeURIComponent(record.id)}/disabled`, 'POST', { disabled: !record.disabled });

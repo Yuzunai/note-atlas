@@ -560,6 +560,23 @@ func readMap(w http.ResponseWriter, current user) {
 	}
 	writeJSON(w, http.StatusOK, mapResponse{Annotations: annotations, UpdatedAt: updated, BroadcastAnnotations: broadcast, BroadcastUpdatedAt: broadcastUpdated})
 }
+func annotationID(raw json.RawMessage) string {
+	var item struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &item)
+	return item.ID
+}
+func annotationIDs(items []json.RawMessage) map[string]bool {
+	ids := make(map[string]bool)
+	for _, item := range items {
+		if id := annotationID(item); id != "" {
+			ids[id] = true
+		}
+	}
+	return ids
+}
+
 func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 	var req mapRequest
 	if err := decodeJSON(w, r, 5*1024*1024, &req); err != nil {
@@ -585,8 +602,59 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 	if dbDriver == "mysql" {
 		query = `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at),deleted_at=0`
 	}
-	_, err = db.Exec(query, current.ID, string(raw), updated)
+	tx, err := db.Begin()
 	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
+		return
+	}
+	defer tx.Rollback()
+	var oldRaw string
+	err = tx.QueryRow("SELECT annotations_json FROM user_maps WHERE user_id=? AND deleted_at=0", current.ID).Scan(&oldRaw)
+	if err != nil && err != sql.ErrNoRows {
+		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
+		return
+	}
+	remaining := annotationIDs(req.Annotations)
+	var old []json.RawMessage
+	_ = json.Unmarshal([]byte(oldRaw), &old)
+	removed := annotationIDs(old)
+	for id := range remaining {
+		delete(removed, id)
+	}
+	if len(removed) > 0 {
+		var publicRaw string
+		var publicTime int64
+		err = tx.QueryRow("SELECT annotations_json,updated_at FROM broadcast_maps WHERE id=1 AND deleted_at=0").Scan(&publicRaw, &publicTime)
+		if err != nil && err != sql.ErrNoRows {
+			writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
+			return
+		}
+		var public []json.RawMessage
+		if json.Unmarshal([]byte(publicRaw), &public) == nil {
+			kept := make([]json.RawMessage, 0, len(public))
+			for _, item := range public {
+				id := annotationID(item)
+				if !removed[id] {
+					kept = append(kept, item)
+				}
+			}
+			if len(kept) != len(public) {
+				bytes, _ := json.Marshal(kept)
+				if updated <= publicTime {
+					updated = publicTime + 1
+				}
+				if _, err = tx.Exec("UPDATE broadcast_maps SET annotations_json=?,updated_at=? WHERE id=1 AND deleted_at=0", string(bytes), updated); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
+					return
+				}
+			}
+		}
+	}
+	if _, err = tx.Exec(query, current.ID, string(raw), updated); err != nil {
+		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
+		return
+	}
+	if err = tx.Commit(); err != nil {
 		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
 		return
 	}

@@ -1,3 +1,4 @@
+import { ask, notify } from './dialogs.js';
 import './style.css';
 const BASE_COLORS = ['#25865b', '#d94f45', '#d88a12', '#6384bd', '#9a70ae', '#e56b4b', '#454d45', '#2589a8'];
 function loadPalette() { try { const saved = JSON.parse(localStorage.getItem('fieldmap-color-palette') || 'null'); if (Array.isArray(saved) && saved.length === BASE_COLORS.length && saved.every(c => /^#[0-9a-f]{6}$/i.test(c))) return saved; } catch {} return [...BASE_COLORS]; }
@@ -8,7 +9,7 @@ const $ = s => document.querySelector(s);
 const app = document.querySelector('#app');
 app.innerHTML = `<header><div class="brand"><span class="logo">送</span><div><b>送单地图</b><small>地图区域 · 自定义标注</small></div></div><div class="header-actions"><button class="sync" id="sync" title="登录后可编辑和同步标注">● <span>登录同步</span></button><button class="logout hidden" id="main-logout" type="button">退出登录</button><button class="default-color-button" id="edit-default-color" type="button" title="编辑默认颜色" aria-label="编辑默认颜色"><i></i>编辑</button></div></header>
 <main><section class="map-wrap"><div id="map"></div><div class="map-top"><div class="search">⌕ <input id="search" placeholder="搜索标注文字或备注" autocomplete="off"><button id="search-go">定位</button></div><button id="layers" class="round" title="切换地图样式">▤</button></div><div class="map-status" id="status"><i></i>地图加载中</div><div class="zoom-tools"><button id="locate" title="定位到我">◎</button></div><div id="drawbar" class="drawbar hidden"><span id="drawhint">点击地图添加顶点</span><button id="undo">撤销</button><button id="finish">完成</button><button id="cancel-draw">取消</button></div></section>
-<section class="drawer"><div class="grab"></div><div class="drawer-head"><div><h1>地图标注</h1><p><span id="count">0</span> 条 · <span id="storage-mode">只读浏览</span></p></div><div><button class="export" id="export">导出</button><button class="export" id="import">导入</button><input id="file" type="file" accept=".json,.geojson,.kml,application/json,application/vnd.google-earth.kml+xml" hidden></div></div><div class="tools"><button data-mode="point" class="active"><span>●</span>标记地点</button><button data-mode="area"><span>⬡</span>标注区域</button><button data-mode="building"><span>▦</span>标注楼栋</button></div><div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div><div class="color-row"><span>默认颜色</span><div id="draw-palette"></div></div><div class="list-toolbar"><b>最近标注</b><div><button id="publish-map" hidden>广播</button><button id="submit-broadcast" hidden>提交</button><button id="cancel-broadcast" hidden>取消</button><button id="fit-all">显示全部</button></div></div><div id="list" class="list"></div><div class="foot"><span id="foot-help">拖动地图浏览 · 登录后可编辑标注</span><span>高德在线地图</span></div></section></main>
+<section class="drawer"><div class="grab"></div><div class="drawer-head"><div><h1>地图标注</h1><p><span id="count">0</span> 条 · <span id="storage-mode">只读浏览</span></p></div><div><button class="export" id="export">导出</button><button class="export" id="import">导入</button><input id="file" type="file" accept=".json,.geojson,.kml,application/json,application/vnd.google-earth.kml+xml" hidden></div></div><div class="tools"><button data-mode="point" class="active"><span>●</span>标记地点</button><button data-mode="area"><span>⬡</span>标注区域</button><button data-mode="building"><span>▦</span>标注楼栋</button></div><div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div><div class="color-row"><span>默认颜色</span><div id="draw-palette"></div></div><div class="list-toolbar"><b>最近标注</b><div><button id="publish-map" hidden>广播</button><button id="batch-delete" hidden>批量删除</button><button id="confirm-delete" hidden>删除所选</button><button id="cancel-delete" hidden>取消</button><button id="submit-broadcast" hidden>提交</button><button id="cancel-broadcast" hidden>取消</button><button id="fit-all">显示全部</button></div></div><input id="list-search" class="list-search" placeholder="搜索标注文字或备注"><label id="select-all-label" hidden><input id="select-all" type="checkbox"> 全选当前结果</label><div id="list" class="list"></div><nav class="list-pages"><button id="page-prev">上一页</button><span id="page-info"></span><button id="page-next">下一页</button></nav><div class="foot"><span id="foot-help">拖动地图浏览 · 登录后可编辑标注</span><span>高德在线地图</span></div></section></main>
 <div class="modal hidden" id="modal"><div class="sheet"><div class="sheet-title"><div><h2 id="modal-heading">标注内容</h2><p id="modal-subtitle">自定义文字、颜色和备注</p></div><button id="close" aria-label="关闭">×</button></div><label>地图上显示的文字<input id="title" placeholder="例如：小区东门、3号楼、好送" maxlength="48"></label><label>备注<textarea id="note" placeholder="门禁、楼层、电梯、送达经验等" rows="3" maxlength="400"></textarea></label><div class="colors"><span>标注颜色</span><div id="palette"></div></div><div class="modal-actions"><button class="delete hidden" id="delete">删除标注</button><button class="save" id="save">保存标注</button></div></div></div>
 <div class="modal hidden" id="palette-editor-modal"><div class="sheet palette-editor-sheet"><div class="sheet-title"><div><h2>编辑常用颜色</h2><p>修改后会更新标注颜色选项</p></div><button id="palette-editor-close" aria-label="关闭">×</button></div><div class="palette-editor-grid" id="palette-editor-grid"></div><div class="modal-actions palette-editor-actions"><button class="delete" id="palette-reset">恢复初始色</button><button class="export" id="palette-cancel">取消</button><button class="save" id="palette-save">保存颜色</button></div></div></div>
 <div class="modal hidden" id="help-modal"><div class="sheet"><div class="sheet-title"><h2>怎么用</h2><button id="help-close">×</button></div><p class="help-copy">地点：点地图放置文字标记，可拖动调整。区域和楼栋：逐点勾勒边界，点“完成”后填写文字、颜色和备注。点已有标记可以编辑或删除。</p><p class="help-copy">地图和地址搜索需要联网。标注保存在当前设备浏览器中；导入/导出支持 GeoJSON 与 KML 点和区域。</p></div></div>
@@ -50,7 +51,7 @@ function persist() { if (currentUser) localStorage.setItem(accountDataKey(), JSO
 function updateAccessMode() { updatePublishAccess(); const readOnly = !currentUser; if (readOnly && mode !== 'point') setMode('point'); $('#auth-overlay').classList.add('hidden'); if (readOnly) { $('#modal').classList.add('hidden'); $('#palette-editor-modal').classList.add('hidden'); } $('#main-logout').classList.toggle('hidden', readOnly); $('#sync span').textContent = readOnly ? '登录同步' : `${currentUser.username} · 同步`; $('#sync').title = readOnly ? '登录后可编辑和同步标注' : '查看使用说明'; $('#storage-mode').textContent = readOnly ? '只读浏览' : '账号同步'; $('#foot-help').textContent = readOnly ? '拖动地图浏览 · 登录后可编辑标注' : '拖动地图浏览，拖动点位可调整位置'; $('#edit-default-color').disabled = readOnly; $('#import').disabled = readOnly; document.querySelectorAll('.tools button, #draw-palette button, #palette button').forEach(button => { button.disabled = readOnly; }); $('#hint').textContent = readOnly ? '登录后可新建和编辑标注；当前为只读浏览。' : '点击地图添加标注，可自定义文字、颜色和备注。'; }
 function scheduleSync() { syncVersion++; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 650); }
 async function apiRequest(url, method = 'GET', body = undefined, token = legacyAuthToken) { const headers = {}; if (body !== undefined) headers['Content-Type'] = 'application/json'; if (token) headers.Authorization = `Bearer ${token}`; const response = await fetch(url, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) }); let payload = {}; try { payload = await response.json(); } catch {} if (!response.ok) throw new Error(payload.error || `请求失败 (${response.status})`); return payload; }
-async function syncNow() { if (!currentUser || syncBusy) return; syncTimer = null; syncBusy = true; const sentVersion = syncVersion; $('#sync span').textContent = '正在同步'; try { const result = await apiRequest('/api/sync', 'PUT', { annotations: data }); lastRemoteUpdate = result.updatedAt; if (sentVersion !== syncVersion) scheduleSync(); else $('#sync span').textContent = `${currentUser.username} · 已同步`; } catch (error) { $('#sync span').textContent = '同步待重试'; console.warn('Sync unavailable:', error.message); } finally { syncBusy = false; } }
+async function syncNow() { if (!currentUser || syncBusy) return; syncTimer = null; syncBusy = true; const sentVersion = syncVersion; $('#sync span').textContent = '正在同步'; try { const result = await apiRequest('/api/sync', 'PUT', { annotations: data }); lastRemoteUpdate = result.updatedAt; if (sentVersion !== syncVersion) scheduleSync(); else $('#sync span').textContent = `${currentUser.username} · 已同步`; const publicResult = await apiRequest('/api/public-map', 'GET', undefined, ''); broadcastData = ensureItems(publicResult.broadcastAnnotations || []); lastBroadcastUpdate = publicResult.broadcastUpdatedAt || 0; applyingRemote = true; render(); applyingRemote = false; } catch (error) { $('#sync span').textContent = '同步待重试'; console.warn('Sync unavailable:', error.message); } finally { syncBusy = false; } }
 function mergeAnnotations(local, remote) { const merged = new Map(); for (const item of [...local, ...remote]) { const prev = merged.get(item.id); if (!prev || (item.updatedAt || 0) >= (prev.updatedAt || 0)) merged.set(item.id, item); } return [...merged.values()]; }
 async function activateSession(result) { legacyAuthToken = ''; localStorage.removeItem('fieldmap-auth-token'); currentUser = result.user; updateAccessMode(); localStorage.setItem('fieldmap-auth-user', JSON.stringify(currentUser)); const storageKey = accountDataKey(); const hadAccountData = localStorage.getItem(storageKey) !== null; if (hadAccountData) { try { data = ensureItems(JSON.parse(localStorage.getItem(storageKey))); } catch { data = []; } } else { const claimed = localStorage.getItem('fieldmap-legacy-owner'); if (!claimed) { data = ensureItems(data); localStorage.setItem('fieldmap-legacy-owner', currentUser.username); } else data = []; }
   try { const remote = await apiRequest('/api/sync'); lastRemoteUpdate = remote.updatedAt || 0; lastBroadcastUpdate = remote.broadcastUpdatedAt || 0; broadcastData = ensureItems(remote.broadcastAnnotations || []); if (lastRemoteUpdate && remote.annotations.length) data = hadAccountData ? mergeAnnotations(data, ensureItems(remote.annotations)) : ensureItems(remote.annotations); } catch (error) { if (error.message.includes('登录已失效')) throw error; }
@@ -106,13 +107,35 @@ $('#main-logout').onclick = async () => { $('#main-logout').disabled = true; try
 function status(text, good = false) { $('#status').innerHTML = `<i class="${good ? 'green' : ''}"></i>${text}`; }
 function loadAMap(key) { return new Promise((resolve, reject) => { window._AMapSecurityConfig = { serviceHost: `${location.origin}/_AMapService` }; const script = document.createElement('script'); script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`; script.onload = () => resolve(window.AMap); script.onerror = () => reject(new Error('高德地图加载失败，请检查网络、Key 和平台设置')); document.head.append(script); }); }
 function convertGps(latlng) { return new Promise((resolve, reject) => { AMap.convertFrom([latlng[1], latlng[0]], 'gps', (state, result) => { const loc = result?.locations?.[0]; if (state === 'complete' && loc) resolve([loc.getLat(), loc.getLng()]); else reject(new Error('坐标转换失败')); }); }); }
-function addBroadcastPoint(x) { const node = document.createElement('div'); node.className = 'custom-pin broadcast-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = `广播 · ${itemTitle(x)}`; const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 130, draggable: false }); broadcastOverlays.push(marker); }
-function addBroadcastPolygon(x) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, strokeStyle: 'dashed', fillColor: itemColor(x), fillOpacity: .14, zIndex: 80 }); broadcastOverlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: `广播 · ${itemTitle(x)}`, position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px dashed white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); broadcastOverlays.push(text); }
+function addBroadcastPoint(x) { const node = document.createElement('div'); node.className = 'custom-pin broadcast-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 130, draggable: false }); broadcastOverlays.push(marker); }
+function addBroadcastPolygon(x) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, strokeStyle: 'dashed', fillColor: itemColor(x), fillOpacity: .14, zIndex: 80 }); broadcastOverlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px dashed white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); broadcastOverlays.push(text); }
 function addBroadcastOverlay(x) { if (!Array.isArray(x.latlng)) return; if ((x.type === 'area' || x.type === 'building') && x.latlng.length >= 3) addBroadcastPolygon(x); else if (x.type === 'point' && x.latlng.length >= 2) addBroadcastPoint(x); }
 function addPointMarker(x, i) { const node = document.createElement('div'); node.className = currentUser ? 'custom-pin' : 'custom-pin readonly-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 120, draggable: Boolean(currentUser) }); marker.on('click', () => { if (currentUser) openEditor(i); }); marker.on('dragend', e => { if (!currentUser) return; data[i].latlng = [e.lnglat.getLat(), e.lnglat.getLng()]; data[i].coordSystem = 'GCJ02'; data[i].updatedAt = Date.now(); persist(); }); overlays.push(marker); return marker; }
 function addPolygon(x, i) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, fillColor: itemColor(x), fillOpacity: .24, zIndex: 90 }); polygon.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px solid white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(text); }
-function render() { if (!map) return; if (overlays.length) map.remove(overlays); if (broadcastOverlays.length) map.remove(broadcastOverlays); overlays = []; broadcastOverlays = []; broadcastData.forEach(addBroadcastOverlay); data.forEach((x, i) => { if (x.type === 'area' || x.type === 'building') addPolygon(x, i); else addPointMarker(x, i); }); if (broadcastOverlays.length) map.add(broadcastOverlays); if (overlays.length) map.add(overlays); $('#count').textContent = data.length; $('#list').innerHTML = data.map((x, i) => `<article data-i="${i}">${broadcastSelecting && currentUser?.role === 'admin' ? '<input class="broadcast-select" type="checkbox" aria-label="选择广播标注">' : ''}<i class="row-dot" style="background:${esc(itemColor(x))}"></i><div><b>${esc(itemTitle(x))}</b><small>${kindLabel(x)}${x.note ? ` · ${esc(x.note)}` : ''}</small></div>${currentUser ? '<button class="row-edit">编辑</button>' : ''}</article>`).join('') || '<div class="empty">还没有标注。登录后可添加标注。</div>'; document.querySelectorAll('#list article').forEach(el => { const i = +el.dataset.i; const check = el.querySelector('.broadcast-select'); if (check) { const id = data[i].id; check.checked = selectedBroadcast.has(id); check.onchange = () => check.checked ? selectedBroadcast.add(id) : selectedBroadcast.delete(id); check.onclick = e => e.stopPropagation(); } el.onclick = e => e.target.closest('.row-edit') ? openEditor(i) : focusItem(i); }); persist(); }
-function focusItem(i) { const x = data[i]; if (!x) return; if (x.type === 'point') map.setZoomAndCenter(17, [x.latlng[1], x.latlng[0]]); else { const path = x.latlng.map(p => [p[1], p[0]]); map.setFitView([new AMap.Polygon({ path })], false, [70, 50, 70, 50], 17); } if (innerWidth <= 700) $('.drawer').classList.add('peek'); }
+function render(save = true) { if (!map) return; if (overlays.length) map.remove(overlays); if (broadcastOverlays.length) map.remove(broadcastOverlays); overlays = []; broadcastOverlays = []; broadcastData.forEach(addBroadcastOverlay); data.forEach((x, i) => { if (x.type === 'area' || x.type === 'building') addPolygon(x, i); else addPointMarker(x, i); }); if (broadcastOverlays.length) map.add(broadcastOverlays); if (overlays.length) map.add(overlays); $('#count').textContent = data.length; const rows = filteredRows();
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  listPage = Math.min(listPage, pages);
+  $('#page-info').textContent = `${listPage} / ${pages}`;
+  $('#page-prev').disabled = listPage <= 1;
+  $('#page-next').disabled = listPage >= pages;
+  $('#list').innerHTML = rows.slice((listPage - 1) * PAGE_SIZE, listPage * PAGE_SIZE).map(({item: x, index}) =>
+    `<article data-i="${index}">${(deleteSelecting || broadcastSelecting) ? '<input class="broadcast-select" type="checkbox" aria-label="选择标注">' : ''}<i class="row-dot" style="background:${esc(itemColor(x))}"></i><div><b>${esc(itemTitle(x))}</b><small>${kindLabel(x)}${x.note ? ` · ${esc(x.note)}` : ''}</small></div>${currentUser && index >= 0 && !deleteSelecting ? '<button class="row-edit">编辑</button>' : ''}</article>`
+  ).join('') || '<div class="empty">没有匹配的标注。</div>';
+  document.querySelectorAll('#list article').forEach(el => {
+    const i = +el.dataset.i;
+    const item = i >= 0 ? data[i] : broadcastData[-i - 1];
+    const check = el.querySelector('.broadcast-select');
+    if (check) {
+      const selection = deleteSelecting ? selectedDelete : selectedBroadcast;
+      check.checked = selection.has(item.id);
+      check.onchange = () => { if (check.checked) selection.add(item.id); else selection.delete(item.id); updateSelectAll(); };
+      check.onclick = e => e.stopPropagation();
+    }
+    el.onclick = e => e.target.closest('.row-edit') ? openEditor(i) : focusAnnotation(item);
+  });
+  updateSelectAll(); if (save) persist(); }
+function focusItem(i) { focusAnnotation(data[i]); }
+function focusAnnotation(x) { if (!x || !map) return; if (x.type === 'point') map.setZoomAndCenter(17, [x.latlng[1], x.latlng[0]]); else { const path = x.latlng.map(p => [p[1], p[0]]); map.setFitView([new AMap.Polygon({ path })], false, [70, 50, 70, 50], 17); } if (innerWidth <= 700) $('.drawer').classList.add('peek'); }
 function setColor(c) { selectedColor = c; localStorage.setItem('fieldmap-default-color', c); $('#edit-default-color').style.setProperty('--default-color', c); document.querySelectorAll('#draw-palette button[data-color], #palette button[data-color]').forEach(b => b.classList.toggle('sel', b.dataset.color === c)); if (mode !== 'point' && vertices.length) updatePreview(); }
 function renderPalette(el) { el.innerHTML = ''; COLORS.forEach(c => { const b = document.createElement('button'); b.dataset.color = c; b.style.background = c; b.title = c; b.onclick = () => setColor(c); el.append(b); }); }
 function refreshPalettes() { renderPalette($('#palette')); renderPalette($('#draw-palette')); setColor(selectedColor); }
@@ -136,8 +159,15 @@ $('#save').onclick = () => { if (!currentUser) return; const title = $('#title')
 $('#delete').onclick = () => { if (!currentUser || editing < 0) return; data.splice(editing, 1); editing = -1; draft = {}; $('#modal').classList.add('hidden'); render(); };
 $('#close').onclick = () => { editing = -1; draft = {}; $('#modal').classList.add('hidden'); };
 $('#fit-all').onclick = () => { if (overlays.length) map.setFitView(overlays, false, [70, 50, 70, 50], 16); else map.setZoomAndCenter(14, [104, 35]); };
-$('#search-go').onclick = () => { const q = $('#search').value.trim().toLowerCase(); const i = data.findIndex(x => `${x.title || ''} ${x.note || ''} ${kindLabel(x)}`.toLowerCase().includes(q)); if (q && i >= 0) focusItem(i); else if (q) alert('没有找到这条标注'); }; $('#search').onkeydown = e => { if (e.key === 'Enter') $('#search-go').click(); };
-$('#locate').onclick = () => { AMap.plugin('AMap.Geolocation', () => { const geo = new AMap.Geolocation({ enableHighAccuracy: true, timeout: 10000, showButton: false, zoomToAccuracy: true }); geo.getCurrentPosition((s, r) => s === 'complete' ? map.setZoomAndCenter(17, r.position) : alert('定位失败，请检查浏览器定位权限')); }); };
+$('#search-go').onclick = () => {
+  const q = $('#search').value.trim().toLowerCase();
+  if (!q) return;
+  const match = x => `${itemTitle(x)} ${x.note || ''} ${kindLabel(x)}`.toLowerCase().includes(q);
+  const found = [...data, ...broadcastData].find(match);
+  if (found) focusAnnotation(found);
+  else notify('没有找到这条标注');
+}; $('#search').onkeydown = e => { if (e.key === 'Enter') $('#search-go').click(); };
+$('#locate').onclick = () => { AMap.plugin('AMap.Geolocation', () => { const geo = new AMap.Geolocation({ enableHighAccuracy: true, timeout: 10000, showButton: false, zoomToAccuracy: true }); geo.getCurrentPosition((s, r) => s === 'complete' ? map.setZoomAndCenter(17, r.position) : notify('定位失败，请检查浏览器定位权限')); }); };
 $('#layers').onclick = () => { mapStyle = mapStyle === 'normal' ? 'dark' : 'normal'; map.setMapStyle(mapStyle === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal'); };
 $('#sync').onclick = () => { if (!currentUser) { setAuthMode('login'); $('#auth-overlay').classList.remove('hidden'); $('#auth-username').focus(); } else $('#help-modal').classList.remove('hidden'); }; $('#help-close').onclick = () => $('#help-modal').classList.add('hidden');
 function download(text, name, type) { const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type })); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
@@ -146,8 +176,8 @@ $('#import').onclick = () => { if (currentUser) $('#file').click(); };
 async function convertImportedCoordinates(coords, gcj) { const pairs = gcj ? coords : await Promise.all(coords.map(p => convertGps(p))); return pairs; }
 $('#file').onchange = async e => { if (!currentUser) { e.target.value = ''; return; } const f = e.target.files?.[0]; if (!f) return; try { const text = await f.text(); let features; if (f.name.toLowerCase().endsWith('.kml') || text.trimStart().startsWith('<?xml')) { const xml = new DOMParser().parseFromString(text, 'application/xml'); if (xml.querySelector('parsererror')) throw new Error('KML 格式错误'); features = [...xml.querySelectorAll('Placemark')].flatMap(pm => { const title = pm.querySelector('name')?.textContent?.trim() || ''; const note = pm.querySelector('description')?.textContent?.trim() || ''; const point = pm.querySelector('Point coordinates'); const polygon = pm.querySelector('Polygon outerBoundaryIs LinearRing coordinates'); const coordNode = point || polygon; if (!coordNode) return []; const coords = coordNode.textContent.trim().split(/\s+/).map(x => x.split(',').slice(0, 2).map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite)).map(([lon, lat]) => [lat, lon]); return coords.length ? [{ properties: { title, note }, geometry: { type: point ? 'Point' : 'Polygon', coordinates: point ? [coords[0][1], coords[0][0]] : [coords.map(p => [p[1], p[0]])] } }] : []; }); } else { const json = JSON.parse(text); features = json.type === 'FeatureCollection' ? json.features : json.type === 'Feature' ? [json] : []; }
     const incoming = []; for (const f of features) { const p = f.properties || {}, g = f.geometry, gcj = p.coordSystem === 'GCJ02', kind = p.kind === 'building' ? 'building' : 'area'; if (g?.type === 'Point') { const coords = await convertImportedCoordinates([[g.coordinates[1], g.coordinates[0]]], gcj); incoming.push({ id: newId(), updatedAt: Date.now(), type: 'point', title: p.title || p.name || '', note: p.note || p.description || '', color: p.color || selectedColor, latlng: coords[0], coordSystem: 'GCJ02' }); } else if (g?.type === 'Polygon') { let ring = g.coordinates[0].map(c => [c[1], c[0]]); if (ring.length > 3 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]) ring.pop(); let coords = await convertImportedCoordinates(ring, gcj); incoming.push({ id: newId(), updatedAt: Date.now(), type: kind, title: p.title || p.name || '', note: p.note || p.description || '', color: p.color || selectedColor, latlng: coords, coordSystem: 'GCJ02' }); } }
-    if (!incoming.length) throw new Error('文件里没有可识别的点或区域'); data.push(...incoming); render(); map.setFitView(overlays, false, [60, 40, 60, 40], 16); alert(`导入 ${incoming.length} 条`);
-  } catch (err) { alert(`导入失败：${err.message}`); } e.target.value = ''; };
+    if (!incoming.length) throw new Error('文件里没有可识别的点或区域'); data.push(...incoming); render(); map.setFitView(overlays, false, [60, 40, 60, 40], 16); notify(`导入 ${incoming.length} 条`);
+  } catch (err) { notify(`导入失败：${err.message}`); } e.target.value = ''; };
 
 async function migrateCoordinates() { for (const x of data) { if (x.coordSystem === 'GCJ02' || !x.latlng) continue; if (x.type === 'point') x.latlng = await convertGps(x.latlng); else x.latlng = await Promise.all(x.latlng.map(convertGps)); x.coordSystem = 'GCJ02'; } }
 async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 4, center: [104, 35], viewMode: '2D', mapStyle: 'amap://styles/normal', resizeEnable: true }); map.on('click', e => { if (!currentUser || !$('#modal').classList.contains('hidden')) return; if (mode === 'point') { draft = { id: newId(), updatedAt: Date.now(), type: 'point', latlng: [e.lnglat.getLat(), e.lnglat.getLng()], color: selectedColor, coordSystem: 'GCJ02' }; editing = -1; showEditor(); } else { vertices.push([e.lnglat.getLat(), e.lnglat.getLng()]); updatePreview(); } }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
@@ -155,12 +185,76 @@ async function start() { try { const r = await fetch('/api/amap-config'); if (!r
 window.addEventListener('offline', () => status('离线 · 高德底图需要网络'));
 setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; try { const remote = await apiRequest('/api/sync'); const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
 
+let deleteSelecting = false;
+const selectedDelete = new Set();
+let listQuery = '';
+const PAGE_SIZE = 10;
+let listPage = 1;
+function filteredRows() {
+  const rows = data.map((item, index) => ({ item, index }));
+  if (deleteSelecting && currentUser?.role === 'admin') {
+    const ids = new Set(data.map(item => item.id));
+    broadcastData.forEach((item, i) => { if (!ids.has(item.id)) rows.push({ item, index: -i - 1 }); });
+  }
+  return rows.filter(row => matchesList(row.item));
+}
+$('#page-prev').onclick = () => { listPage--; render(false); };
+$('#page-next').onclick = () => { listPage++; render(false); };
+function matchesList(x) {
+  return `${itemTitle(x)} ${x.note || ''} ${kindLabel(x)}`.toLowerCase().includes(listQuery);
+}
+function updateSelectAll() {
+  const ids = filteredRows().map(row => row.item.id);
+  const selection = deleteSelecting ? selectedDelete : selectedBroadcast;
+  const count = ids.filter(id => selection.has(id)).length;
+  $('#select-all-label').hidden = !(deleteSelecting || broadcastSelecting);
+  $('#select-all').checked = ids.length > 0 && count === ids.length;
+  $('#select-all').indeterminate = count > 0 && count < ids.length;
+  $('#select-all').disabled = !ids.length;
+}
+$('#list-search').oninput = event => { listQuery = event.target.value.trim().toLowerCase(); listPage = 1; render(false); };
+$('#select-all').onchange = event => {
+  const selection = deleteSelecting ? selectedDelete : selectedBroadcast;
+  filteredRows().forEach(({item}) => event.target.checked ? selection.add(item.id) : selection.delete(item.id));
+  render(false);
+};
+function endDeleteSelection() {
+  deleteSelecting = false;
+  selectedDelete.clear();
+  updatePublishAccess();
+  render(false);
+}
+$('#batch-delete').onclick = () => {
+  if (!currentUser) return;
+  deleteSelecting = true;
+  selectedDelete.clear();
+  updatePublishAccess();
+  render(false);
+};
+$('#cancel-delete').onclick = endDeleteSelection;
+$('#confirm-delete').onclick = async () => {
+  if (!currentUser || !deleteSelecting || !selectedDelete.size) return;
+  if (!await ask(`删除所选 ${selectedDelete.size} 条标注？已广播的标注也会移除。`)) return;
+  try {
+    if (currentUser.role === 'admin' && broadcastData.some(x => selectedDelete.has(x.id))) {
+      await apiRequest('/api/broadcast', 'PUT', { annotations: broadcastData.filter(x => !selectedDelete.has(x.id)) });
+      broadcastData = broadcastData.filter(x => !selectedDelete.has(x.id));
+    }
+    data = data.filter(x => !selectedDelete.has(x.id));
+    endDeleteSelection();
+    render();
+  } catch { status('删除广播失败，请重试'); }
+};
 let broadcastSelecting = false;
 const selectedBroadcast = new Set();
 function updatePublishAccess() {
+  if (!currentUser) { deleteSelecting = false; selectedDelete.clear(); }
+  $('#batch-delete').hidden = !currentUser || deleteSelecting || broadcastSelecting;
+  $('#confirm-delete').hidden = !deleteSelecting;
+  $('#cancel-delete').hidden = !deleteSelecting;
   const allowed = currentUser?.role === 'admin';
   if (!allowed) { broadcastSelecting = false; selectedBroadcast.clear(); }
-  $('#publish-map').hidden = !allowed || broadcastSelecting;
+  $('#publish-map').hidden = !allowed || broadcastSelecting || deleteSelecting;
   $('#submit-broadcast').hidden = !allowed || !broadcastSelecting;
   $('#cancel-broadcast').hidden = !allowed || !broadcastSelecting;
 }
@@ -174,15 +268,17 @@ $('#publish-map').onclick = () => {
   if (currentUser?.role !== 'admin') return;
   broadcastSelecting = true;
   selectedBroadcast.clear();
+  broadcastData.forEach(item => selectedBroadcast.add(item.id));
   updatePublishAccess();
   render();
 };
 $('#cancel-broadcast').onclick = endBroadcastSelection;
 $('#submit-broadcast').onclick = async () => {
   if (currentUser?.role !== 'admin' || !broadcastSelecting) return;
-  const annotations = data.filter(item => selectedBroadcast.has(item.id));
+  const available = new Map([...broadcastData, ...data].map(item => [item.id, item]));
+  const annotations = [...available.values()].filter(item => selectedBroadcast.has(item.id));
   if (!annotations.length) { status('请先选择要广播的标注'); return; }
-  if (!confirm(`发布所选 ${annotations.length} 条标注并替换现有广播？`)) return;
+  if (!await ask(`发布所选 ${annotations.length} 条标注并替换现有广播？`)) return;
   try {
     await apiRequest('/api/broadcast', 'PUT', { annotations });
     endBroadcastSelection();

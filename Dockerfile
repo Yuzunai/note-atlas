@@ -2,7 +2,7 @@ FROM node:22-alpine AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY index.html src.js style.css ./
+COPY index.html src.js dialogs.js style.css ./
 RUN npm run build
 
 FROM golang:1.27-alpine AS backend
