@@ -23,7 +23,6 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/scrypt"
-	_ "modernc.org/sqlite"
 )
 
 const sessionTTL = 30 * 24 * time.Hour
@@ -35,19 +34,22 @@ var (
 	amapKey          string
 	amapSecurityCode string
 	configDir        string
+	adminPassword    string
 )
 
 type user struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
+	Role     string `json:"role"`
 }
 type apiError struct {
 	status  int
 	message string
 }
 type authRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username       string `json:"username"`
+	Password       string `json:"password"`
+	InvitationCode string `json:"invitationCode"`
 }
 type authResponse struct {
 	User user `json:"user"`
@@ -56,14 +58,17 @@ type mapRequest struct {
 	Annotations []json.RawMessage `json:"annotations"`
 }
 type mapResponse struct {
-	Annotations []json.RawMessage `json:"annotations"`
-	UpdatedAt   int64             `json:"updatedAt"`
+	Annotations          []json.RawMessage `json:"annotations"`
+	UpdatedAt            int64             `json:"updatedAt"`
+	BroadcastAnnotations []json.RawMessage `json:"broadcastAnnotations"`
+	BroadcastUpdatedAt   int64             `json:"broadcastUpdatedAt"`
 }
 
 func main() {
 	configDir = loadDotEnv()
 	amapKey = os.Getenv("AMAP_KEY")
 	amapSecurityCode = os.Getenv("AMAP_SECURITY_CODE")
+	adminPassword = loadAdminPassword()
 	if err := openDatabase(); err != nil {
 		log.Fatal(err)
 	}
@@ -72,6 +77,10 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthCheck)
 	mux.HandleFunc("/api/", handleAPI)
+	mux.HandleFunc("/admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusPermanentRedirect)
+	})
+	mux.HandleFunc("/admin/", serveAdminApp)
 	mux.HandleFunc("/_AMapService/", handleAMapProxy)
 	mux.HandleFunc("/", serveApp)
 	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
@@ -127,51 +136,6 @@ func envOr(key, fallback string) string {
 	}
 	return fallback
 }
-func openDatabase() error {
-	filename := os.Getenv("DATABASE_PATH")
-	if filename == "" {
-		if projectRoot := os.Getenv("FIELDMAP_ROOT"); projectRoot != "" {
-			filename = filepath.Join(projectRoot, "data", "fieldmap.sqlite")
-			var err error
-			filename, err = filepath.Abs(filename)
-			if err != nil {
-				return err
-			}
-		} else {
-			filename = filepath.Join("data", "fieldmap.sqlite")
-		}
-	}
-	filename = resolveConfigPath(filename)
-	if err := os.MkdirAll(filepath.Dir(filename), 0750); err != nil {
-		return err
-	}
-	var err error
-	db, err = sql.Open("sqlite", filename)
-	if err != nil {
-		return err
-	}
-	db.SetMaxOpenConns(1)
-	if _, err = db.Exec(`PRAGMA foreign_keys = ON`); err != nil {
-		return err
-	}
-	if _, err = db.Exec(`PRAGMA journal_mode = WAL`); err != nil {
-		return err
-	}
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS users (
-		id TEXT PRIMARY KEY, username TEXT NOT NULL, username_key TEXT NOT NULL UNIQUE,
-		password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at INTEGER NOT NULL
-	);
-	CREATE TABLE IF NOT EXISTS sessions (
-		token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-		expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
-	);
-	CREATE TABLE IF NOT EXISTS user_maps (
-		user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-		annotations_json TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL
-	);`)
-	return err
-}
-
 func resolveConfigPath(filename string) string {
 	if filepath.IsAbs(filename) {
 		return filename
@@ -195,6 +159,15 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"key": amapKey})
+		return
+	}
+	if r.URL.Path == "/api/admin" || strings.HasPrefix(r.URL.Path, "/api/admin/") {
+		current, err := requireAdmin(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		handleAdminAPI(w, r, current)
 		return
 	}
 	switch r.URL.Path {
@@ -254,18 +227,16 @@ func register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, validationErr)
 		return
 	}
+	if key == "admin" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "admin 是系统保留账号"})
+		return
+	}
+	if strings.TrimSpace(req.InvitationCode) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "注册需要有效的邀请码"})
+		return
+	}
 	if validationErr = validatePassword(req.Password); validationErr != nil {
 		writeError(w, validationErr)
-		return
-	}
-	var exists int
-	err := db.QueryRow("SELECT 1 FROM users WHERE username_key = ?", key).Scan(&exists)
-	if err == nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "这个账号已经注册"})
-		return
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "注册失败，请稍后重试"})
 		return
 	}
 	id, err := randomID()
@@ -284,9 +255,30 @@ func register(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "注册失败，请稍后重试"})
 		return
 	}
-	_, err = db.Exec("INSERT INTO users (id, username, username_key, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, name, key, salt, passwordHash, time.Now().UnixMilli())
+	tx, err := db.Begin()
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "注册失败，请稍后重试"})
+		return
+	}
+	defer tx.Rollback()
+	used, err := tx.Exec(`UPDATE invite_codes SET used_count=used_count+1
+		WHERE code=? AND revoked=0 AND (expires_at=0 OR expires_at>?) AND (max_uses=0 OR used_count<max_uses)`, strings.TrimSpace(req.InvitationCode), time.Now().UnixMilli())
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "邀请码校验失败，请稍后重试"})
+		return
+	}
+	uses, err := used.RowsAffected()
+	if err != nil || uses != 1 {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "邀请码无效、已过期或已用完"})
+		return
+	}
+	_, err = tx.Exec("INSERT INTO users (id, username, username_key, password_salt, password_hash, created_at, role, disabled) VALUES (?, ?, ?, ?, ?, ?, 'user', 0)", id, name, key, salt, passwordHash, time.Now().UnixMilli())
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "这个账号已经注册"})
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeJSON(w, 500, map[string]string{"error": "注册失败，请稍后重试"})
 		return
 	}
 	result, err := createSession(id)
@@ -295,7 +287,7 @@ func register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, r, result)
-	writeJSON(w, http.StatusCreated, authResponse{User: user{ID: id, Username: name}})
+	writeJSON(w, http.StatusCreated, authResponse{User: user{ID: id, Username: name, Role: "user"}})
 }
 func login(w http.ResponseWriter, r *http.Request) {
 	var req authRequest
@@ -312,15 +304,34 @@ func login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, validationErr)
 		return
 	}
+	if key == "admin" {
+		if subtle.ConstantTimeCompare([]byte(req.Password), []byte(adminPassword)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
+			return
+		}
+		token, err := createAdminSession()
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": "登录失败，请稍后重试"})
+			return
+		}
+		setSessionCookie(w, r, token)
+		writeJSON(w, http.StatusOK, authResponse{User: user{ID: "admin", Username: "admin", Role: "superadmin"}})
+		return
+	}
 	var found user
 	var salt, stored string
-	err := db.QueryRow("SELECT id, username, password_salt, password_hash FROM users WHERE username_key = ?", key).Scan(&found.ID, &found.Username, &salt, &stored)
+	var disabled int
+	err := db.QueryRow("SELECT id, username, password_salt, password_hash, role, disabled FROM users WHERE username_key = ?", key).Scan(&found.ID, &found.Username, &salt, &stored, &found.Role, &disabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "账号或密码不正确"})
 		return
 	}
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "登录失败，请稍后重试"})
+		return
+	}
+	if disabled != 0 {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "账号已被管理员禁用"})
 		return
 	}
 	computed, err := passwordDigest(req.Password, salt)
@@ -351,7 +362,11 @@ func refreshSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := sha256.Sum256([]byte(token))
-	_, err := db.Exec("UPDATE sessions SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
+	table := "sessions"
+	if current.Role == "superadmin" {
+		table = "admin_sessions"
+	}
+	_, err := db.Exec("UPDATE "+table+" SET expires_at=? WHERE token_hash=?", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录状态刷新失败，请稍后重试"})
 		return
@@ -431,6 +446,22 @@ func createSession(userID string) (string, error) {
 	return token, err
 }
 
+func createAdminSession() (string, error) {
+	bytes := make([]byte, 32)
+	if _, err := rand.Read(bytes); err != nil {
+		return "", err
+	}
+	token := base64.RawURLEncoding.EncodeToString(bytes)
+	hash := sha256.Sum256([]byte(token))
+	now := time.Now()
+	_, err := db.Exec("DELETE FROM admin_sessions WHERE expires_at<=?", now.UnixMilli())
+	if err != nil {
+		return "", err
+	}
+	_, err = db.Exec("INSERT INTO admin_sessions(token_hash,expires_at,created_at) VALUES(?,?,?)", hex.EncodeToString(hash[:]), now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
+	return token, err
+}
+
 func requestSessionToken(r *http.Request) (string, bool) {
 	if cookie, err := r.Cookie(sessionCookieName); err == nil && len(cookie.Value) >= 40 {
 		return cookie.Value, true
@@ -444,15 +475,28 @@ func requestSessionToken(r *http.Request) (string, bool) {
 }
 
 func authenticatedUser(r *http.Request) (user, *apiError) {
-	var result user
 	token, ok := requestSessionToken(r)
 	if !ok {
-		return result, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+		return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
 	}
 	hash := sha256.Sum256([]byte(token))
+	tokenHash := hex.EncodeToString(hash[:])
+	var adminExpires int64
+	err := db.QueryRow("SELECT expires_at FROM admin_sessions WHERE token_hash=?", tokenHash).Scan(&adminExpires)
+	if err == nil {
+		if adminExpires <= time.Now().UnixMilli() {
+			return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+		}
+		return user{ID: "admin", Username: "admin", Role: "superadmin"}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return user{}, &apiError{http.StatusInternalServerError, "读取登录状态失败"}
+	}
+	var result user
+	var disabled int
 	var expires int64
-	err := db.QueryRow("SELECT users.id,users.username,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?", hex.EncodeToString(hash[:])).Scan(&result.ID, &result.Username, &expires)
-	if err != nil || expires <= time.Now().UnixMilli() {
+	err = db.QueryRow("SELECT users.id,users.username,users.role,users.disabled,sessions.expires_at FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?", tokenHash).Scan(&result.ID, &result.Username, &result.Role, &disabled, &expires)
+	if err != nil || expires <= time.Now().UnixMilli() || disabled != 0 {
 		return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
 	}
 	return result, nil
@@ -461,6 +505,7 @@ func logout(w http.ResponseWriter, r *http.Request) {
 	if token, ok := requestSessionToken(r); ok {
 		hash := sha256.Sum256([]byte(token))
 		_, _ = db.Exec("DELETE FROM sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
+		_, _ = db.Exec("DELETE FROM admin_sessions WHERE token_hash=?", hex.EncodeToString(hash[:]))
 	}
 	clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -470,10 +515,9 @@ func readMap(w http.ResponseWriter, current user) {
 	var updated int64
 	err := db.QueryRow("SELECT annotations_json,updated_at FROM user_maps WHERE user_id=?", current.ID).Scan(&raw, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeJSON(w, http.StatusOK, mapResponse{Annotations: []json.RawMessage{}, UpdatedAt: 0})
-		return
-	}
-	if err != nil {
+		raw = "[]"
+		updated = 0
+	} else if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "读取账号标注失败"})
 		return
 	}
@@ -485,7 +529,12 @@ func readMap(w http.ResponseWriter, current user) {
 	if annotations == nil {
 		annotations = []json.RawMessage{}
 	}
-	writeJSON(w, http.StatusOK, mapResponse{Annotations: annotations, UpdatedAt: updated})
+	broadcast, broadcastUpdated, _, broadcastErr := readBroadcastAnnotations()
+	if broadcastErr != nil {
+		writeJSON(w, 500, map[string]string{"error": "读取广播标注失败"})
+		return
+	}
+	writeJSON(w, http.StatusOK, mapResponse{Annotations: annotations, UpdatedAt: updated, BroadcastAnnotations: broadcast, BroadcastUpdatedAt: broadcastUpdated})
 }
 func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 	var req mapRequest
@@ -508,7 +557,11 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 	if updated <= previous {
 		updated = previous + 1
 	}
-	_, err = db.Exec(`INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at`, current.ID, string(raw), updated)
+	query := `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at`
+	if dbDriver == "mysql" {
+		query = `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at)`
+	}
+	_, err = db.Exec(query, current.ID, string(raw), updated)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
 		return
@@ -597,10 +650,20 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	root, err := filepath.Abs(resolveConfigPath(staticDir))
+	serveStaticDirectory(w, r, resolveConfigPath(staticDir), "/")
+}
+
+func serveStaticDirectory(w http.ResponseWriter, r *http.Request, directory, prefix string) {
+	root, err := filepath.Abs(directory)
 	if err != nil {
 		http.Error(w, "App unavailable", 500)
 		return
+	}
+	name := strings.TrimPrefix(r.URL.Path, prefix)
+	name = path.Clean("/" + name)
+	name = strings.TrimPrefix(name, "/")
+	if name == "" {
+		name = "index.html"
 	}
 	candidate, err := filepath.Abs(filepath.Join(root, filepath.FromSlash(name)))
 	if err != nil {

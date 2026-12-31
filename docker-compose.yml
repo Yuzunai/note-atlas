@@ -1,15 +1,49 @@
 services:
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE: ${DB_NAME:-fieldmap}
+      MARIADB_USER: ${DB_USER:-fieldmap_app}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - fieldmap-mariadb:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
   fieldmap:
     build: .
     env_file:
       - .env
     environment:
       PORT: 8080
-      DATABASE_PATH: /app/data/fieldmap.sqlite
+      DATABASE_DRIVER: mariadb
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-fieldmap}
+      DB_USER: ${DB_USER:-fieldmap_app}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      ADMIN_PASSWORD_FILE: /app/secrets/admin-password
+      SQLITE_IMPORT_PATH: /app/import/fieldmap.sqlite
+      SQLITE_LEGACY_PATH: /app/legacy-sqlite/fieldmap.sqlite
+      ADMIN_STATIC_DIR: /app/admin-dist
     ports:
       - "8080:8080"
     volumes:
-      - fieldmap-data:/app/data
+      - ./data:/app/import:ro
+      - fieldmap-data:/app/legacy-sqlite:ro
+      - fieldmap-admin-secret:/app/secrets
+    depends_on:
+      mariadb:
+        condition: service_healthy
     restart: unless-stopped
+
 volumes:
+  fieldmap-mariadb:
+  fieldmap-admin-secret:
   fieldmap-data:
