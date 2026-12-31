@@ -1,0 +1,65 @@
+---
+name: fieldmap-development
+description: "在送单地图 FieldMap 仓库开发功能、修复问题、调整配置或文档、迁移数据和部署服务时使用。涵盖高德地图主应用、独立管理端、Go API、SQLite、MariaDB 和 Docker Compose，以及每次修改后的本地 Git 提交。"
+---
+
+# 送单地图项目开发与部署
+
+## 输入与范围
+
+从仓库根目录执行下列命令。先运行 `git status --short`，区分已有改动和本次任务。根据用户描述、截图、访问端口和涉及的接口定位模块。
+
+**每次完成一项修改都必须执行本地 Git 提交，不执行 `git push`。** 功能、修复、配置、文档和技能文件都适用。纯咨询或没有文件差异时无需空提交。
+
+## 项目架构
+
+| 模块 | 入口与职责 |
+| --- | --- |
+| 主应用 | 根目录的 `index.html`、`src.js`、`style.css`。Vite 和原生 JavaScript，负责高德地图、标注、调色板、导入导出、账号缓存和同步。 |
+| 管理端 | `admin/` 是独立 Vite 项目。账号管理、邀请码和广播界面在 `admin/src.js`，生产环境由 `admin/nginx.conf` 将 `/api/` 转发给 Go。 |
+| Go 后端 | `backend/` 是独立 Go 模块。`main.go` 负责主应用认证、地图同步、高德代理和静态资源，`admin.go` 负责管理权限、邀请码与广播，`database.go` 负责建表、升级和迁移。 |
+| 存储 | 独立运行默认 SQLite，Compose 使用 MariaDB。个人标注在 `user_maps`，全局广播在 `broadcast_maps`，浏览器按账号缓存个人标注。 |
+
+## 开发规范
+
+- 移动端优先，兼顾桌面端。沿用中文界面和现有交互，注意 700px 断点、底部抽屉、绘制工具条和弹窗的遮挡关系。
+- 地点、区域和楼栋分别使用 `point`、`area`、`building`。内部 `latlng` 按纬度、经度存储，高德和 GeoJSON 按经度、纬度传参。保留 `coordSystem`、标注 ID、更新时间、颜色和备注，避免重复转换 GCJ02 坐标。
+- 访客可以浏览地图和公开广播。创建、拖动、修改、删除、导入和调色需要登录。退出或会话过期时清理编辑状态，避免把个人数据写入访客缓存。公开接口 `GET /api/public-map` 只返回广播数据。
+- 主应用使用 `/api/auth/*` 和 `fieldmap_session`，个人同步走 `/api/sync`。注册需要邀请码。虚拟顶级账号 `admin` 仅能登录后台，禁止注册或写入用户表。普通账号获授管理员角色后仍可使用主应用。
+- 后台使用 `/api/admin/auth/*` 和限定在 `/api/admin` 的 `fieldmap_admin_session`。两端独立刷新和退出。Go 接口必须校验会话、禁用状态和所需权限。
+- 修改 Go 文件后用 `gofmt` 格式化相关文件。数据库变更兼顾 SQLite、MariaDB 和已有库升级，迁移应可重复启动。接口或环境变量变更同步维护对应 README 和示例配置。
+- 新增模块或静态资源时检查对应 Dockerfile 的 `COPY` 清单。密钥、密码、Cookie、数据库文件和构建产物不得提交。日志可能包含自动生成的管理员密码，分享前先脱敏。
+
+## 本地开发与构建
+
+根据涉及的模块选择命令。前端使用 Node.js 22，后端使用 Go 1.27。首次配置可参考 `.env.example` 创建本地 `.env`，保留已有配置。
+
+| 场景 | 操作 |
+| --- | --- |
+| 主应用开发 | 用 `npm ci` 安装依赖。在两个终端分别运行 `npm run api` 和 `npm run dev`。Vite 将 `/api` 和 `/_AMapService` 代理到 3001。 |
+| 管理端开发 | 运行 `npm --prefix admin ci` 和 `npm run admin:dev`。开发端口为 5174，默认代理到 8080，可配合 Compose 或 `npm start` 启动的 Go 服务。 |
+| 构建 | 主应用使用 `npm run build`，管理端使用 `npm run admin:build`，后端使用 `go -C backend build -o /tmp/fieldmap .`。 |
+
+## Linux 与 Docker 部署
+
+按任务范围选择部署方式。仅修改文档或技能文件时无需重启服务。
+
+1. 配置根目录 `.env` 中的 `AMAP_KEY`、`AMAP_SECURITY_CODE`。Compose 还需要 `MARIADB_ROOT_PASSWORD` 和 `DB_PASSWORD`，应用使用非 root 的 `DB_USER`，默认是 `fieldmap_app`。留空 `ADMIN_PASSWORD` 时，Go 服务生成密码并保存在持久卷中，可在本机用 `docker compose logs fieldmap` 查看。
+2. 首次部署执行 `docker compose up -d --build`。仅更新主应用或 Go 时执行 `docker compose up -d --build fieldmap`，仅更新管理端时执行 `docker compose up -d --build --no-deps admin`。
+3. 使用 `docker compose ps` 查看服务状态。主应用在 `http://localhost:8080/`，健康检查路径为 `/healthz`，管理端在 `http://localhost:8081/`。MariaDB 仅在容器网络内提供服务。
+4. 首次迁移前备份数据。Go 会检查只读挂载的 `./data/fieldmap.sqlite` 和旧卷 `fieldmap-data`，通过迁移记录避免重复导入。更新服务时保留 `fieldmap-mariadb` 和 `fieldmap-admin-secret` 卷。
+
+Linux 原生部署时，构建主应用和 Go 后端，设置 `STATIC_DIR` 指向主应用 `dist/` 的绝对路径，在配置目录启动 Go 二进制。需要管理端时，独立构建并用 Nginx 托管 `admin/dist/`，将代理上游改为实际 Go 地址，例如 `127.0.0.1:8080`。
+
+## 提交与交付
+
+1. 检查 `git diff`，按路径暂存本次修改。同一文件有他人改动时，用 `git add -p` 选择相关片段。
+2. 查看 `git diff --cached`，确保提交范围准确。保留用户预先暂存的内容，必要时用 `git commit --only` 限定完整属于本次任务的文件。
+3. 用 `git commit -m "简述本次修改"` 创建本地提交。运行 `git status --short` 和 `git log -1 --oneline` 核对结果。禁止自动推送。
+4. 向用户说明实际改动、构建或部署情况、尚未验证的部分和提交短哈希。若提交受阻，说明原因及剩余改动。
+
+## 使用示例
+
+用户请求「登录时隐藏邀请码，注册时再显示。」
+
+检查主应用的表单模式切换和标签样式，保留后端注册校验。若需更新运行中的应用，只重建 `fieldmap`。完成后提交相关文件并报告提交号。
