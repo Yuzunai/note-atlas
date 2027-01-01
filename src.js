@@ -638,7 +638,7 @@ $('#locate').onclick = () => {
   if (!navigator.geolocation) { notify('当前浏览器不支持定位'); return; }
   if (!window.isSecureContext) { notify('定位需要 HTTPS 或 localhost'); return; }
   enableLocationOrientation();
-  if (locationWatch !== null) { if (lastUserLocation) centerOnUserRadius(lastUserLocation); return; }
+  if (locationWatch !== null) { if (lastUserLocation) map.setZoomAndCenter(17, lastUserLocation); return; }
   locationRequest++;
   let centerNext = true;
   locationWatch = navigator.geolocation.watchPosition(async position => {
@@ -651,7 +651,7 @@ $('#locate').onclick = () => {
       const point = [lng, lat];
       lastUserLocation = point;
       showUserLocation(point, heading);
-      if (centerNext) { centerOnUserRadius(point); centerNext = false; }
+      if (centerNext) { map.setZoomAndCenter(17, point); centerNext = false; }
     } catch { notify('定位坐标转换失败，请重试'); }
   }, error => {
     if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
