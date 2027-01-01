@@ -63,7 +63,7 @@ Linux 原生部署时，构建主应用和 Go 后端，设置 `STATIC_DIR` 指�
 
 1. 检查 `git diff`，按路径暂存本次修改。同一文件有他人改动时，用 `git add -p` 选择相关片段。
 2. 查看 `git diff --cached`，确保提交范围准确。保留用户预先暂存的内容，必要时用 `git commit --only` 限定完整属于本次任务的文件。
-3. 用 `git commit -m "简述本次修改"` 创建本地提交。运行 `git status --short` 和 `git log -1 --oneline` 核对结果。禁止自动推送。
+3. 使用 Conventional Commits 创建本地提交，格式为 `type(scope): 描述`，scope 可省略。描述使用简洁中文。常用类型为 `feat`、`fix`、`docs`、`refactor`、`test`、`build`、`ci`、`chore`、`perf`、`style`。破坏性变更使用 `!` 或 `BREAKING CHANGE:` 提交尾注说明。示例 `git commit -m "fix(map): 修复移动端抽屉收起"`。运行 `git status --short` 和 `git log -1 --oneline` 核对结果。禁止自动推送。
 4. 向用户说明实际改动、构建或部署情况、尚未验证的部分和提交短哈希。若提交受阻，说明原因及剩余改动。
 
 ## 使用示例
