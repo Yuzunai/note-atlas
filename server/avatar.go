@@ -51,5 +51,10 @@ func handleAvatar(w http.ResponseWriter, r *http.Request, current user) {
 		writeJSON(w, 500, map[string]string{"error": "保存头像失败"})
 		return
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	var saved sql.NullString
+	if err := db.QueryRow("SELECT avatar_data FROM users WHERE id=? AND deleted_at=0", current.ID).Scan(&saved); err != nil || saved.String != req.Avatar {
+		writeJSON(w, 500, map[string]string{"error": "确认头像保存失败"})
+		return
+	}
+	writeJSON(w, 200, map[string]string{"avatar": saved.String})
 }

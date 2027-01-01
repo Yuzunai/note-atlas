@@ -170,8 +170,8 @@ async function loadAvatar() {
 async function saveAvatar(data) {
   const id = currentUser?.id;
   if (!id) return;
-  await apiRequest('/api/avatar', 'PUT', { avatar: data });
-  if (currentUser?.id === id) { applyAvatar(data); closeUserMenu(); }
+  const result = await apiRequest('/api/avatar', 'PUT', { avatar: data });
+  if (currentUser?.id === id) { applyAvatar(result.avatar); closeUserMenu(); }
 }
 $('#avatar-change').onclick = () => $('#avatar-file').click();
 $('#avatar-reset').onclick = async () => {
