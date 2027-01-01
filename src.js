@@ -42,6 +42,7 @@ app.innerHTML = `<header><div class="brand"><span class="logo">送</span><div><b
 
 const savedDefaultColor = localStorage.getItem('fieldmap-default-color');
 let map, AMap, data, mode = 'point', selectedColor = /^#[0-9a-f]{6}$/i.test(savedDefaultColor || '') ? savedDefaultColor : COLORS[0], editing = -1, overlays = [], broadcastOverlays = [], broadcastData = [], preview = null, vertices = [];
+let defaultColor = selectedColor, colorUpdatedAt = 0, colorDirty = false, colorSaving = false;
 let currentUser = null, legacyAuthToken = localStorage.getItem('fieldmap-auth-token') || '', authMode = 'login', syncTimer = null, sessionRefreshTimer = null, syncBusy = false, syncVersion = 0, lastRemoteUpdate = 0, lastBroadcastUpdate = 0, applyingRemote = false;
 const SESSION_REFRESH_INTERVAL = 12 * 60 * 60 * 1000;
 try { data = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('fieldmap-v2') || localStorage.getItem('fieldmap') || '[]'); } catch { data = []; }
@@ -61,9 +62,9 @@ async function apiRequest(url, method = 'GET', body = undefined, token = legacyA
 async function syncNow() { if (!currentUser || syncBusy) return; syncTimer = null; syncBusy = true; const sentVersion = syncVersion; $('#sync span').textContent = '正在同步'; try { const result = await apiRequest('/api/sync', 'PUT', { annotations: data }); lastRemoteUpdate = result.updatedAt; if (sentVersion !== syncVersion) scheduleSync(); else $('#sync span').textContent = `${currentUser.username} · 已同步`; const publicResult = await apiRequest('/api/public-map', 'GET', undefined, ''); broadcastData = ensureItems(publicResult.broadcastAnnotations || []); lastBroadcastUpdate = publicResult.broadcastUpdatedAt || 0; applyingRemote = true; render(); applyingRemote = false; } catch (error) { $('#sync span').textContent = '同步待重试'; console.warn('Sync unavailable:', error.message); } finally { syncBusy = false; } }
 function mergeAnnotations(local, remote) { const merged = new Map(); for (const item of [...local, ...remote]) { const prev = merged.get(item.id); if (!prev || (item.updatedAt || 0) >= (prev.updatedAt || 0)) merged.set(item.id, item); } return [...merged.values()]; }
 async function activateSession(result) { legacyAuthToken = ''; localStorage.removeItem('fieldmap-auth-token'); currentUser = result.user; updateAccessMode(); localStorage.setItem('fieldmap-auth-user', JSON.stringify(currentUser)); const storageKey = accountDataKey(); const hadAccountData = localStorage.getItem(storageKey) !== null; if (hadAccountData) { try { data = ensureItems(JSON.parse(localStorage.getItem(storageKey))); } catch { data = []; } } else { const claimed = localStorage.getItem('fieldmap-legacy-owner'); if (!claimed) { data = ensureItems(data); localStorage.setItem('fieldmap-legacy-owner', currentUser.username); } else data = []; }
-  try { const remote = await apiRequest('/api/sync'); lastRemoteUpdate = remote.updatedAt || 0; lastBroadcastUpdate = remote.broadcastUpdatedAt || 0; broadcastData = ensureItems(remote.broadcastAnnotations || []); if (lastRemoteUpdate && remote.annotations.length) data = hadAccountData ? mergeAnnotations(data, ensureItems(remote.annotations)) : ensureItems(remote.annotations); } catch (error) { if (error.message.includes('登录已失效')) throw error; }
+  try { const remote = await apiRequest('/api/sync'); restoreColorSettings(remote); lastRemoteUpdate = remote.updatedAt || 0; lastBroadcastUpdate = remote.broadcastUpdatedAt || 0; broadcastData = ensureItems(remote.broadcastAnnotations || []); if (lastRemoteUpdate && remote.annotations.length) data = hadAccountData ? mergeAnnotations(data, ensureItems(remote.annotations)) : ensureItems(remote.annotations); } catch (error) { if (error.message.includes('登录已失效')) throw error; }
   updateAccessMode(); $('#auth-message').textContent = ''; render(); scheduleSessionRefresh(); if (!lastRemoteUpdate && data.length) scheduleSync(); else $('#sync span').textContent = `${currentUser.username} · 已同步`; }
-function forgetSession() { clearTimeout(sessionRefreshTimer); currentUser = null; legacyAuthToken = ''; localStorage.removeItem('fieldmap-auth-token'); localStorage.removeItem('fieldmap-auth-user'); updateAccessMode(); render(); }
+function forgetSession() { colorDirty = false; colorUpdatedAt = 0; applyColorSettings({ palette: BASE_COLORS, defaultColor: BASE_COLORS[0] }); clearTimeout(sessionRefreshTimer); currentUser = null; legacyAuthToken = ''; localStorage.removeItem('fieldmap-auth-token'); localStorage.removeItem('fieldmap-auth-user'); updateAccessMode(); render(); }
 function scheduleSessionRefresh(delay = SESSION_REFRESH_INTERVAL) { clearTimeout(sessionRefreshTimer); sessionRefreshTimer = setTimeout(async () => { if (!currentUser) return; try { await apiRequest('/api/auth/refresh', 'POST'); scheduleSessionRefresh(); } catch (error) { if (error.message.includes('登录已失效')) forgetSession(); else scheduleSessionRefresh(5 * 60 * 1000); } }, delay); }
 async function restoreSession() { try { const result = await apiRequest('/api/auth/refresh', 'POST'); await activateSession(result); } catch { forgetSession(); await loadPublicMap(); } }
 async function loadPublicMap() { try { const result = await apiRequest('/api/public-map', 'GET', undefined, ''); broadcastData = ensureItems(result.broadcastAnnotations || []); lastBroadcastUpdate = result.broadcastUpdatedAt || 0; render(); } catch {} }
@@ -247,16 +248,82 @@ function render(save = true) { if (!map) return; if (overlays.length) map.remove
   updateSelectAll(); if (save) persist(); }
 function focusItem(i) { focusAnnotation(data[i]); }
 function focusAnnotation(x) { if (!x || !map) return; if (x.type === 'point') map.setZoomAndCenter(17, [x.latlng[1], x.latlng[0]]); else { const path = x.latlng.map(p => [p[1], p[0]]); map.setFitView([new AMap.Polygon({ path })], false, [70, 50, 70, 50], 17); } if (innerWidth <= 700) $('.drawer').classList.add('peek'); }
-function setColor(c) { selectedColor = c; localStorage.setItem('fieldmap-default-color', c); $('#edit-default-color').style.setProperty('--default-color', c); document.querySelectorAll('#draw-palette button[data-color], #palette button[data-color]').forEach(b => b.classList.toggle('sel', b.dataset.color === c)); if (mode !== 'point' && vertices.length) updatePreview(); }
-function renderPalette(el) { el.innerHTML = ''; COLORS.forEach(c => { const b = document.createElement('button'); b.dataset.color = c; b.style.background = c; b.title = c; b.onclick = () => setColor(c); el.append(b); }); }
+function colorKey() { return currentUser ? `fieldmap-colors:user:${encodeURIComponent(currentUser.username)}` : null; }
+function validColorSettings(value) {
+  const hex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+  return value && Array.isArray(value.palette) && value.palette.length === BASE_COLORS.length && value.palette.every(hex) && hex(value.defaultColor);
+}
+function applyColorSettings(value) {
+  COLORS = [...value.palette];
+  defaultColor = value.defaultColor;
+  selectedColor = defaultColor;
+  refreshPalettes();
+}
+function queueColorSettings() {
+  const key = colorKey();
+  if (!key) return;
+  colorDirty = true;
+  localStorage.setItem(key, JSON.stringify({ palette: COLORS, defaultColor, dirty: true }));
+  saveColorSettings();
+}
+async function saveColorSettings() {
+  if (!currentUser || !colorDirty || colorSaving) return;
+  const key = colorKey(), snapshot = localStorage.getItem(key);
+  if (!snapshot) return;
+  const settings = JSON.parse(snapshot);
+  colorSaving = true;
+  try {
+    const result = await apiRequest('/api/color-settings', 'PUT', { palette: settings.palette, defaultColor: settings.defaultColor });
+    if (colorKey() === key && localStorage.getItem(key) === snapshot) {
+      colorUpdatedAt = result.colorUpdatedAt;
+      colorDirty = false;
+      localStorage.setItem(key, JSON.stringify({ ...settings, dirty: false }));
+    }
+  } catch (error) { console.warn('颜色同步失败', error.message); }
+  finally {
+    colorSaving = false;
+    if (colorDirty && colorKey() === key && localStorage.getItem(key) !== snapshot) saveColorSettings();
+  }
+}
+function restoreColorSettings(remote) {
+  const key = colorKey();
+  let local;
+  try { local = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
+  colorUpdatedAt = remote.colorUpdatedAt || 0;
+  colorDirty = false;
+  if (validColorSettings(local) && local.dirty) {
+    applyColorSettings(local);
+    colorDirty = true;
+    saveColorSettings();
+  } else if (validColorSettings(remote.colorSettings)) {
+    applyColorSettings(remote.colorSettings);
+    localStorage.setItem(key, JSON.stringify({ ...remote.colorSettings, dirty: false }));
+  } else if (validColorSettings(local)) {
+    applyColorSettings(local);
+    queueColorSettings();
+  } else {
+    // 将旧版浏览器颜色迁移到首次登录的账号。
+    let palette;
+    try { palette = JSON.parse(localStorage.getItem('fieldmap-color-palette') || 'null'); } catch {}
+    const legacy = { palette: palette || [...BASE_COLORS], defaultColor: localStorage.getItem('fieldmap-default-color') || BASE_COLORS[0] };
+    const claimed = localStorage.getItem('fieldmap-colors-legacy-owner');
+    if (!claimed && validColorSettings(legacy)) {
+      applyColorSettings(legacy);
+      localStorage.setItem('fieldmap-colors-legacy-owner', currentUser.username);
+      queueColorSettings();
+    } else applyColorSettings({ palette: BASE_COLORS, defaultColor: BASE_COLORS[0] });
+  }
+}
+function setColor(c, makeDefault = false) { selectedColor = c; if (makeDefault) { defaultColor = c; queueColorSettings(); } $('#edit-default-color').style.setProperty('--default-color', c); document.querySelectorAll('#draw-palette button[data-color], #palette button[data-color]').forEach(b => b.classList.toggle('sel', b.dataset.color === c)); if (mode !== 'point' && vertices.length) updatePreview(); }
+function renderPalette(el) { el.innerHTML = ''; COLORS.forEach(c => { const b = document.createElement('button'); b.dataset.color = c; b.style.background = c; b.title = c; b.onclick = () => setColor(c, el.id === 'draw-palette'); el.append(b); }); }
 function refreshPalettes() { renderPalette($('#palette')); renderPalette($('#draw-palette')); setColor(selectedColor); }
 refreshPalettes();
 let pendingPalette = [...COLORS];
 function openPaletteEditor() { if (!currentUser) return; pendingPalette = [...COLORS]; const grid = $('#palette-editor-grid'); grid.innerHTML = ''; pendingPalette.forEach((c, i) => { const row = document.createElement('label'); row.className = 'palette-edit-item'; const name = document.createElement('span'); name.textContent = `颜色 ${i + 1}`; const input = document.createElement('input'); input.type = 'color'; input.value = c; input.setAttribute('aria-label', `编辑颜色 ${i + 1}`); input.oninput = () => { pendingPalette[i] = input.value; row.style.setProperty('--sample-color', input.value); }; row.style.setProperty('--sample-color', c); row.append(name, input); grid.append(row); }); $('#palette-editor-modal').classList.remove('hidden'); }
 $('#edit-default-color').onclick = openPaletteEditor;
 $('#palette-editor-close').onclick = $('#palette-cancel').onclick = () => $('#palette-editor-modal').classList.add('hidden');
-$('#palette-reset').onclick = () => { pendingPalette = [...BASE_COLORS]; $('#palette-editor-modal').classList.add('hidden'); COLORS = [...BASE_COLORS]; localStorage.setItem('fieldmap-color-palette', JSON.stringify(COLORS)); if (!COLORS.includes(selectedColor)) selectedColor = COLORS[0]; refreshPalettes(); };
-$('#palette-save').onclick = () => { const selectedIndex = COLORS.indexOf(selectedColor); COLORS = [...pendingPalette]; localStorage.setItem('fieldmap-color-palette', JSON.stringify(COLORS)); if (selectedIndex >= 0) selectedColor = COLORS[selectedIndex]; else if (!COLORS.includes(selectedColor)) selectedColor = COLORS[0]; $('#palette-editor-modal').classList.add('hidden'); refreshPalettes(); };
+$('#palette-reset').onclick = () => { pendingPalette = [...BASE_COLORS]; $('#palette-editor-modal').classList.add('hidden'); COLORS = [...BASE_COLORS]; if (!COLORS.includes(defaultColor)) defaultColor = COLORS[0]; selectedColor = defaultColor; refreshPalettes(); queueColorSettings(); };
+$('#palette-save').onclick = () => { const selectedIndex = COLORS.indexOf(defaultColor); COLORS = [...pendingPalette]; if (selectedIndex >= 0) defaultColor = COLORS[selectedIndex]; else if (!COLORS.includes(defaultColor)) defaultColor = COLORS[0]; selectedColor = defaultColor; $('#palette-editor-modal').classList.add('hidden'); refreshPalettes(); queueColorSettings(); };
 function showEditor() { if (!currentUser) return; $('#title').value = draft.title || ''; $('#note').value = draft.note || ''; setColor(draft.color || selectedColor); $('#modal-heading').textContent = editing < 0 ? `新建${kindLabel(draft)}标注` : `编辑${kindLabel(draft)}标注`; $('#modal-subtitle').textContent = '地图上显示文字、颜色和备注均可自定义'; $('#delete').classList.toggle('hidden', editing < 0); $('#modal').classList.remove('hidden'); $('#title').focus(); }
 let draft = {};
 let editingBroadcast = null;
@@ -331,7 +398,7 @@ async function migrateCoordinates() { for (const x of data) { if (x.coordSystem 
 async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 4, center: [104, 35], viewMode: '2D', mapStyle: 'amap://styles/normal', resizeEnable: true }); map.on('click', e => { if (!currentUser || !$('#modal').classList.contains('hidden')) return; if (mode === 'point') placePoint(e); else addDrawingVertex(e); }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
 
 window.addEventListener('offline', () => status('离线 · 高德底图需要网络'));
-setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; try { const remote = await apiRequest('/api/sync'); const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
+setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; if (colorDirty) saveColorSettings(); try { const remote = await apiRequest('/api/sync'); if (!colorDirty && remote.colorUpdatedAt > colorUpdatedAt && validColorSettings(remote.colorSettings)) { colorUpdatedAt = remote.colorUpdatedAt; applyColorSettings(remote.colorSettings); localStorage.setItem(colorKey(), JSON.stringify({ ...remote.colorSettings, dirty: false })); } const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
 
 let deleteSelecting = false;
 const selectedDelete = new Set();

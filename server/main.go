@@ -63,6 +63,8 @@ type mapResponse struct {
 	UpdatedAt            int64             `json:"updatedAt"`
 	BroadcastAnnotations []json.RawMessage `json:"broadcastAnnotations"`
 	BroadcastUpdatedAt   int64             `json:"broadcastUpdatedAt"`
+	ColorSettings        *colorSettings    `json:"colorSettings"`
+	ColorUpdatedAt       int64             `json:"colorUpdatedAt"`
 }
 
 func RunMain() {
@@ -211,13 +213,18 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			changePassword(w, r)
 			return
 		}
-	case "/api/auth/me", "/api/sync":
+	case "/api/auth/me", "/api/sync", "/api/color-settings":
 		current, err := authenticatedUser(r)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 		switch r.URL.Path {
+		case "/api/color-settings":
+			if r.Method == http.MethodPut {
+				writeColorSettings(w, r, current)
+				return
+			}
 		case "/api/auth/me":
 			if r.Method == http.MethodGet {
 				writeJSON(w, http.StatusOK, map[string]user{"user": current})
@@ -607,7 +614,21 @@ func readMap(w http.ResponseWriter, current user) {
 		writeJSON(w, 500, map[string]string{"error": "读取广播标注失败"})
 		return
 	}
-	writeJSON(w, http.StatusOK, mapResponse{Annotations: annotations, UpdatedAt: updated, BroadcastAnnotations: broadcast, BroadcastUpdatedAt: broadcastUpdated})
+	var settingsRaw sql.NullString
+	var colorUpdated int64
+	err = db.QueryRow("SELECT color_settings,color_updated_at FROM user_maps WHERE user_id=? AND deleted_at=0", current.ID).Scan(&settingsRaw, &colorUpdated)
+	if err != nil && err != sql.ErrNoRows {
+		writeJSON(w, 500, map[string]string{"error": "读取颜色设置失败"})
+		return
+	}
+	var settings *colorSettings
+	if settingsRaw.Valid {
+		if err = json.Unmarshal([]byte(settingsRaw.String), &settings); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "读取颜色设置失败"})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, mapResponse{Annotations: annotations, UpdatedAt: updated, BroadcastAnnotations: broadcast, BroadcastUpdatedAt: broadcastUpdated, ColorSettings: settings, ColorUpdatedAt: colorUpdated})
 }
 func annotationID(raw json.RawMessage) string {
 	var item struct {

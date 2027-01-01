@@ -146,6 +146,12 @@ func initializeSQLiteSchema(database *sql.DB) error {
 	if err = ensureSQLiteColumn(database, "users", "disabled", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	if err = ensureSQLiteColumn(database, "user_maps", "color_settings", "TEXT NULL"); err != nil {
+		return err
+	}
+	if err = ensureSQLiteColumn(database, "user_maps", "color_updated_at", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	if err = ensureSQLiteColumn(database, "admin_sessions", "user_id", "TEXT NULL REFERENCES users(id) ON DELETE CASCADE"); err != nil {
 		return err
 	}
@@ -234,6 +240,12 @@ func initializeMariaDBSchema(database *sql.DB) error {
 		if err := ensureMariaDBColumn(database, table, "deleted_at", "BIGINT NOT NULL DEFAULT 0"); err != nil {
 			return err
 		}
+	}
+	if err := ensureMariaDBColumn(database, "user_maps", "color_settings", "TEXT NULL"); err != nil {
+		return err
+	}
+	if err := ensureMariaDBColumn(database, "user_maps", "color_updated_at", "BIGINT NOT NULL DEFAULT 0"); err != nil {
+		return err
 	}
 	return nil
 }
@@ -331,7 +343,7 @@ func importSQLiteOnce(database *sql.DB) error {
 		if !importedIDs[row.userID] {
 			continue
 		}
-		_, err = tx.Exec("INSERT IGNORE INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?)", row.userID, row.annotations, row.updatedAt)
+		_, err = tx.Exec("INSERT IGNORE INTO user_maps(user_id,annotations_json,updated_at,color_settings,color_updated_at) VALUES(?,?,?,?,?)", row.userID, row.annotations, row.updatedAt, row.colors, row.colorUpdated)
 		if err != nil {
 			return fmt.Errorf("import map: %w", err)
 		}
@@ -419,10 +431,15 @@ func readSQLiteSessions(source *sql.DB) ([]importedSession, error) {
 type importedMap struct {
 	userID, annotations string
 	updatedAt           int64
+	colors              sql.NullString
+	colorUpdated        int64
 }
 
 func readSQLiteMaps(source *sql.DB) ([]importedMap, error) {
-	rows, err := source.Query("SELECT user_id,annotations_json,updated_at FROM user_maps")
+	rows, err := source.Query("SELECT user_id,annotations_json,updated_at,color_settings,color_updated_at FROM user_maps")
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "no such column") {
+		rows, err = source.Query("SELECT user_id,annotations_json,updated_at,NULL,0 FROM user_maps")
+	}
 	if err != nil {
 		if isMissingSQLiteTable(err) {
 			return nil, nil
@@ -433,7 +450,7 @@ func readSQLiteMaps(source *sql.DB) ([]importedMap, error) {
 	var maps []importedMap
 	for rows.Next() {
 		var row importedMap
-		if err = rows.Scan(&row.userID, &row.annotations, &row.updatedAt); err != nil {
+		if err = rows.Scan(&row.userID, &row.annotations, &row.updatedAt, &row.colors, &row.colorUpdated); err != nil {
 			return nil, err
 		}
 		maps = append(maps, row)
