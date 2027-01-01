@@ -20,7 +20,8 @@ export function initLocation(drawer, attachLocationAvatar) {
   let locationRequest = 0,
     locationWatchGeneration = 0,
     userHeading = null,
-    orientationListening = false;
+    orientationListening = false,
+    orientationPermissionPending = false;
 
   function updateLocationHeading(heading) {
     if (!Number.isFinite(heading)) return;
@@ -34,27 +35,34 @@ export function initLocation(drawer, attachLocationAvatar) {
   function onLocationOrientation(event) {
     if (Number.isFinite(event.webkitCompassHeading)) updateLocationHeading(event.webkitCompassHeading);
     else if (event.absolute && Number.isFinite(event.alpha)) updateLocationHeading(360 - event.alpha);
+    else return;
+    window.removeEventListener('click', requestOrientationPermission, { capture: true });
   }
 
-  function enableLocationOrientation() {
-    if (orientationListening) return;
-    const listen = () => {
-      if (orientationListening) return;
+  function enableLocationOrientation(fromButton = false) {
+    if (!orientationListening) {
       window.addEventListener('deviceorientationabsolute', onLocationOrientation);
       window.addEventListener('deviceorientation', onLocationOrientation);
       orientationListening = true;
-    };
+    }
     if (
-      typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission === 'function'
-    ) {
-      DeviceOrientationEvent.requestPermission()
-        .then(permission => {
-          if (permission === 'granted') listen();
-        })
-        .catch(() => {});
-    } else {
-      listen();
+      typeof DeviceOrientationEvent === 'undefined' ||
+      typeof DeviceOrientationEvent.requestPermission !== 'function'
+    ) return;
+    // 已授权的设备可直接上报方向，首次授权需要用户手势。
+    if (fromButton) requestOrientationPermission();
+    else window.addEventListener('click', requestOrientationPermission, { capture: true, once: true });
+  }
+
+  async function requestOrientationPermission() {
+    if (orientationPermissionPending) return;
+    orientationPermissionPending = true;
+    try {
+      await DeviceOrientationEvent.requestPermission();
+    } catch {
+      // 浏览器拒绝授权时仍可使用 GPS 航向。
+    } finally {
+      orientationPermissionPending = false;
     }
   }
 
@@ -133,7 +141,7 @@ export function initLocation(drawer, attachLocationAvatar) {
       notify('定位需要 HTTPS 或 localhost');
       return;
     }
-    enableLocationOrientation();
+    enableLocationOrientation(true);
     if (locationWatch !== null) {
       if (lastUserLocation) focusUserFromLocateButton(lastUserLocation);
       return;
@@ -197,6 +205,7 @@ export function initLocation(drawer, attachLocationAvatar) {
     window.removeEventListener('deviceorientationabsolute', onLocationOrientation);
     window.removeEventListener('deviceorientation', onLocationOrientation);
     orientationListening = false;
+    window.removeEventListener('click', requestOrientationPermission, { capture: true });
   });
 
   // 启动定位只执行一次。用户拖动、缩放或手动定位后，迟到的结果不能抢回视角。
@@ -228,12 +237,7 @@ export function initLocation(drawer, attachLocationAvatar) {
       cancel,
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
-    if (
-      typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission !== 'function'
-    ) {
-      enableLocationOrientation();
-    }
+    enableLocationOrientation();
   }
 
   return { centerOnInitialLocation };
