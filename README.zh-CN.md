@@ -90,3 +90,20 @@ go -C admin-backend build -o /tmp/fieldmap-admin .
 - `scripts/` 开发和数据库迁移脚本
 
 API 接口和配置见[后端说明](backend/README.md)。
+
+
+## 开源依赖与致谢
+
+本项目使用以下开源软件，感谢各项目及其贡献者。各依赖遵循其各自的许可证。
+
+- [Vite](https://github.com/vitejs/vite) 提供前端开发与构建工具。
+- [Go](https://go.dev/) 用于后端服务。
+- [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql) 和 [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) 提供数据库驱动。
+- [Go Crypto](https://pkg.go.dev/golang.org/x/crypto) 提供密码学相关功能。
+- [SQLite](https://sqlite.org/) 和 [MariaDB](https://mariadb.org/) 提供数据存储。
+
+地图功能使用[高德地图](https://lbs.amap.com/)，使用时须遵守其服务条款。完整依赖及版本见 npm 锁文件和各 Go 模块的 go.mod、go.sum。
+
+## AI 生成声明
+
+本项目使用 AI 辅助生成代码和文档。使用和部署前，请根据实际需求审查代码、安全配置及依赖许可。

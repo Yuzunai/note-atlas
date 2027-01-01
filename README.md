@@ -90,3 +90,20 @@ go -C admin-backend build -o /tmp/fieldmap-admin .
 - `scripts/` — development and database migration scripts
 
 See the [backend guide](backend/README.md) for API endpoints and configuration.
+
+
+## Open-source dependencies and acknowledgments
+
+This project uses the following open-source software. Thanks to their maintainers and contributors. Each dependency is subject to its own license.
+
+- [Vite](https://github.com/vitejs/vite) for frontend development and builds.
+- [Go](https://go.dev/) for backend services.
+- [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql) and [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) for database access.
+- [Go Crypto](https://pkg.go.dev/golang.org/x/crypto) for cryptographic functionality.
+- [SQLite](https://sqlite.org/) and [MariaDB](https://mariadb.org/) for data storage.
+
+Map features use [AMap](https://lbs.amap.com/), subject to its service terms. See the npm lockfiles and each Go module's go.mod and go.sum for dependencies and versions.
+
+## AI generation disclosure
+
+This project uses AI to assist in generating code and documentation. Review the code, security configuration and dependency licenses before deployment.
