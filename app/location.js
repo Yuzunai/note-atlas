@@ -71,6 +71,7 @@ export function initLocation(drawer, attachLocationAvatar) {
     // 将半径 2.5 公里的范围完整放入当前地图视口。
     map.setBounds(bounds, true, [0, 0, 0, 0]);
     map.setCenter(point, true);
+    if (innerWidth <= 700) centerAboveDrawer(point);
   }
 
   function showUserLocation(point, heading) {
@@ -99,6 +100,10 @@ export function initLocation(drawer, attachLocationAvatar) {
       return;
     }
     map.setZoomAndCenter(17, point, true);
+    centerAboveDrawer(point);
+  }
+
+  function centerAboveDrawer(point) {
     const mapRect = map.getContainer().getBoundingClientRect();
     const drawerRect = drawer.getBoundingClientRect();
     const visibleHeight = Math.max(0, Math.min(mapRect.height, drawerRect.top - mapRect.top));
