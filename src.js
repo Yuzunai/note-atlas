@@ -126,8 +126,46 @@ async function saveBroadcastEdit(replacement) {
   $('#modal').classList.add('hidden');
   render(false);
 }
-function addBroadcastPoint(x) { const node = document.createElement('div'); node.className = 'custom-pin broadcast-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 130, draggable: currentUser?.role === 'admin' });
-  marker.on('click', () => openBroadcastEditor(x));
+const handledMapClicks = new WeakSet();
+let lastDrawingClick = null;
+function addDrawingVertex(event) {
+  if (!currentUser || mode === 'point' || !event.lnglat || !$('#modal').classList.contains('hidden')) return false;
+  const original = event.originEvent;
+  if (original) {
+    if (handledMapClicks.has(original)) return true;
+    handledMapClicks.add(original);
+  }
+  const lat = event.lnglat.getLat(), lng = event.lnglat.getLng();
+  // Overlay and map callbacks may report the same click.
+  if (lastDrawingClick && lastDrawingClick.lat === lat && lastDrawingClick.lng === lng) return true;
+  const click = { lat, lng };
+  lastDrawingClick = click;
+  requestAnimationFrame(() => { if (lastDrawingClick === click) lastDrawingClick = null; });
+  vertices.push([lat, lng]);
+  updatePreview();
+  return true;
+}
+function placePoint(event) {
+  if (!currentUser || !event.lnglat || !$('#modal').classList.contains('hidden')) return;
+  editingBroadcast = null;
+  draft = { id: newId(), updatedAt: Date.now(), type: 'point', latlng: [event.lnglat.getLat(), event.lnglat.getLng()], color: selectedColor, coordSystem: 'GCJ02' };
+  editing = -1;
+  showEditor();
+}
+function polygonClick(event, type, open) {
+  if ((mode === 'area' || mode === 'building') && mode === type) {
+    if (currentUser) open();
+    return;
+  }
+  if (mode === 'point') placePoint(event);
+  else addDrawingVertex(event);
+}
+function overlayClick(event, open) {
+  if (addDrawingVertex(event)) return;
+  if (mode === 'point') open();
+}
+function addBroadcastPoint(x) { const node = document.createElement('div'); node.className = 'custom-pin broadcast-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 130, draggable: currentUser?.role === 'admin' && mode === 'point' });
+  marker.on('click', e => overlayClick(e, () => openBroadcastEditor(x)));
   marker.on('dragend', async e => {
     if (currentUser?.role !== 'admin') return;
     editingBroadcast = x.id;
@@ -135,10 +173,10 @@ function addBroadcastPoint(x) { const node = document.createElement('div'); node
     catch { editingBroadcast = null; status('广播更新失败'); render(false); }
   });
   broadcastOverlays.push(marker); }
-function addBroadcastPolygon(x) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, strokeStyle: 'dashed', fillColor: itemColor(x), fillOpacity: .14, zIndex: 80 }); polygon.on('click', () => openBroadcastEditor(x)); broadcastOverlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px dashed white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', () => openBroadcastEditor(x)); broadcastOverlays.push(text); }
+function addBroadcastPolygon(x) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, strokeStyle: 'dashed', fillColor: itemColor(x), fillOpacity: .14, zIndex: 80 }); polygon.on('click', e => polygonClick(e, x.type, () => openBroadcastEditor(x))); broadcastOverlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px dashed white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', e => { if (mode === x.type) polygonClick(e, x.type, () => openBroadcastEditor(x)); else overlayClick(e, () => openBroadcastEditor(x)); }); broadcastOverlays.push(text); }
 function addBroadcastOverlay(x) { if (!Array.isArray(x.latlng)) return; if ((x.type === 'area' || x.type === 'building') && x.latlng.length >= 3) addBroadcastPolygon(x); else if (x.type === 'point' && x.latlng.length >= 2) addBroadcastPoint(x); }
-function addPointMarker(x, i) { const node = document.createElement('div'); node.className = currentUser ? 'custom-pin' : 'custom-pin readonly-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 120, draggable: Boolean(currentUser) }); marker.on('click', () => { if (currentUser) openEditor(i); }); marker.on('dragend', e => { if (!currentUser) return; data[i].latlng = [e.lnglat.getLat(), e.lnglat.getLng()]; data[i].coordSystem = 'GCJ02'; data[i].updatedAt = Date.now(); persist(); }); overlays.push(marker); return marker; }
-function addPolygon(x, i) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, fillColor: itemColor(x), fillOpacity: .24, zIndex: 90 }); polygon.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px solid white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', () => { if (currentUser) openEditor(i); }); overlays.push(text); }
+function addPointMarker(x, i) { const node = document.createElement('div'); node.className = currentUser ? 'custom-pin' : 'custom-pin readonly-pin'; node.style.setProperty('--pin-color', itemColor(x)); node.textContent = itemTitle(x); const marker = new AMap.Marker({ position: [x.latlng[1], x.latlng[0]], content: node, offset: new AMap.Pixel(-12, -14), anchor: 'bottom-center', zIndex: 120, draggable: Boolean(currentUser) && mode === 'point' }); marker.on('click', e => overlayClick(e, () => { if (currentUser) openEditor(i); })); marker.on('dragend', e => { if (!currentUser) return; data[i].latlng = [e.lnglat.getLat(), e.lnglat.getLng()]; data[i].coordSystem = 'GCJ02'; data[i].updatedAt = Date.now(); persist(); }); overlays.push(marker); return marker; }
+function addPolygon(x, i) { const path = x.latlng.map(p => [p[1], p[0]]); const polygon = new AMap.Polygon({ path, strokeColor: itemColor(x), strokeWeight: 3, strokeOpacity: .95, fillColor: itemColor(x), fillOpacity: .24, zIndex: 90 }); polygon.on('click', e => polygonClick(e, x.type, () => openEditor(i))); overlays.push(polygon); const center = [x.latlng.reduce((a, p) => a + p[1], 0) / x.latlng.length, x.latlng.reduce((a, p) => a + p[0], 0) / x.latlng.length]; const text = new AMap.Text({ text: itemTitle(x), position: center, anchor: 'center', style: { 'background-color': itemColor(x), color: '#fff', border: '2px solid white', 'border-radius': '12px', padding: '5px 9px', 'font-size': '12px', 'font-weight': '700', 'box-shadow': '0 2px 7px #1a251d55' } }); text.on('click', e => { if (mode === x.type) polygonClick(e, x.type, () => openEditor(i)); else overlayClick(e, () => { if (currentUser) openEditor(i); }); }); overlays.push(text); }
 function render(save = true) { if (!map) return; if (overlays.length) map.remove(overlays); if (broadcastOverlays.length) map.remove(broadcastOverlays); overlays = []; broadcastOverlays = []; broadcastData.forEach(addBroadcastOverlay); data.forEach((x, i) => { if (x.type === 'area' || x.type === 'building') addPolygon(x, i); else addPointMarker(x, i); }); if (broadcastOverlays.length) map.add(broadcastOverlays); if (overlays.length) map.add(overlays); $('#count').textContent = data.length; const rows = filteredRows();
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   listPage = Math.min(listPage, pages);
@@ -181,9 +219,35 @@ let draft = {};
 let editingBroadcast = null;
 function openEditor(i) { if (!currentUser) return; editingBroadcast = null; editing = i; draft = { ...data[i] }; showEditor(); }
 function removePreview() { if (preview && map) map.remove(preview); preview = null; }
-function updatePreview() { removePreview(); if (!vertices.length) { $('#drawhint').textContent = '点击地图添加顶点'; return; } const path = vertices.map(p => [p[1], p[0]]); preview = vertices.length > 2 ? new AMap.Polygon({ path, strokeColor: selectedColor, strokeWeight: 2, strokeStyle: 'dashed', fillColor: selectedColor, fillOpacity: .13 }) : new AMap.Polyline({ path, strokeColor: selectedColor, strokeWeight: 2, strokeStyle: 'dashed' }); map.add(preview); $('#drawhint').textContent = `已选 ${vertices.length} 个点`; }
-function finishDrawing() { if (!currentUser) return; if (vertices.length < 3) { $('#drawhint').textContent = '至少需要 3 个点'; return; } draft = { id: newId(), updatedAt: Date.now(), type: mode, latlng: [...vertices], color: selectedColor, coordSystem: 'GCJ02' }; editing = -1; setMode('point'); showEditor(); }
-function setMode(newMode) { if (!currentUser && newMode !== 'point') return; mode = newMode; vertices = []; removePreview(); document.querySelectorAll('.tools button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode)); const drawing = mode !== 'point'; $('#drawbar').classList.toggle('hidden', !drawing); $('#hint').textContent = currentUser ? (mode === 'point' ? '点击地图放置点位；可自定义显示文字、颜色和备注。' : mode === 'area' ? '逐点勾勒区域边界，至少 3 个点，再点“完成”。' : '逐点勾勒楼栋外轮廓，至少 3 个点，再点“完成”。') : '登录后可新建和编辑标注；当前为只读浏览。'; }
+function updatePreview() { removePreview(); if (!vertices.length) { $('#drawhint').textContent = '点击地图添加顶点'; return; } const path = vertices.map(p => [p[1], p[0]]); preview = vertices.length > 2 ? new AMap.Polygon({ path, clickable: false, strokeColor: selectedColor, strokeWeight: 2, strokeStyle: 'dashed', fillColor: selectedColor, fillOpacity: .13 }) : new AMap.Polyline({ path, clickable: false, strokeColor: selectedColor, strokeWeight: 2, strokeStyle: 'dashed' }); map.add(preview); $('#drawhint').textContent = `已选 ${vertices.length} 个点`; }
+function pointInsideArea(point, ring) {
+  const [lat, lng] = point;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [aLat, aLng] = ring[i], [bLat, bLng] = ring[j];
+    if ((aLat > lat) !== (bLat > lat) && lng < (bLng - aLng) * (lat - aLat) / (bLat - aLat) + aLng) inside = !inside;
+  }
+  return inside;
+}
+function areaEdgesIntersect(a, b, c, d) {
+  const cross = (p, q, r) => (q[0]-p[0])*(r[1]-p[1]) - (q[1]-p[1])*(r[0]-p[0]);
+  const on = (p, q, r) => Math.abs(cross(p,q,r)) < 1e-12 &&
+    r[0] >= Math.min(p[0],q[0])-1e-10 && r[0] <= Math.max(p[0],q[0])+1e-10 &&
+    r[1] >= Math.min(p[1],q[1])-1e-10 && r[1] <= Math.max(p[1],q[1])+1e-10;
+  return (cross(a,b,c)*cross(a,b,d) < 0 && cross(c,d,a)*cross(c,d,b) < 0) ||
+    on(a,b,c) || on(a,b,d) || on(c,d,a) || on(c,d,b);
+}
+function hasNestedArea(ring) {
+  return [...data, ...broadcastData].some(item => {
+    const other = item.latlng;
+    if (item.type !== 'area' || !Array.isArray(other) || other.length < 3) return false;
+    if (ring.some(p => pointInsideArea(p, other)) || other.some(p => pointInsideArea(p, ring))) return true;
+    return ring.some((p, i) => other.some((q, j) =>
+      areaEdgesIntersect(p, ring[(i+1)%ring.length], q, other[(j+1)%other.length])));
+  });
+}
+function finishDrawing() { if (!currentUser) return; if (vertices.length < 3) { $('#drawhint').textContent = '至少需要 3 个点'; return; } if (mode === 'area' && hasNestedArea(vertices)) { return; } draft = { id: newId(), updatedAt: Date.now(), type: mode, latlng: [...vertices], color: selectedColor, coordSystem: 'GCJ02' }; editing = -1; vertices = []; removePreview(); $('#drawhint').textContent = '点击地图添加顶点'; showEditor(); }
+function setMode(newMode) { if (!currentUser && newMode !== 'point') return; mode = newMode; vertices = []; removePreview(); document.querySelectorAll('.tools button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode)); const drawing = mode !== 'point'; $('#drawbar').classList.toggle('hidden', !drawing); if (map) render(false); $('#hint').textContent = currentUser ? (mode === 'point' ? '点击地图放置点位；可自定义显示文字、颜色和备注。' : mode === 'area' ? '逐点勾勒区域边界，至少 3 个点，再点“完成”。' : '逐点勾勒楼栋外轮廓，至少 3 个点，再点“完成”。') : '登录后可新建和编辑标注；当前为只读浏览。'; }
 document.querySelectorAll('.tools button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('#finish').onclick = finishDrawing; $('#undo').onclick = () => { vertices.pop(); updatePreview(); }; $('#cancel-draw').onclick = () => setMode('point');
 $('#save').onclick = async () => { if (!currentUser) return; const title = $('#title').value.trim() || kindLabel(draft); const next = { ...draft, id: draft.id || newId(), title, note: $('#note').value.trim(), color: selectedColor, coordSystem: 'GCJ02', updatedAt: Date.now() }; if (editingBroadcast) {
@@ -221,7 +285,7 @@ $('#file').onchange = async e => { if (!currentUser) { e.target.value = ''; retu
   } catch (err) { notify(`导入失败：${err.message}`); } e.target.value = ''; };
 
 async function migrateCoordinates() { for (const x of data) { if (x.coordSystem === 'GCJ02' || !x.latlng) continue; if (x.type === 'point') x.latlng = await convertGps(x.latlng); else x.latlng = await Promise.all(x.latlng.map(convertGps)); x.coordSystem = 'GCJ02'; } }
-async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 4, center: [104, 35], viewMode: '2D', mapStyle: 'amap://styles/normal', resizeEnable: true }); map.on('click', e => { if (!currentUser || !$('#modal').classList.contains('hidden')) return; if (mode === 'point') { draft = { id: newId(), updatedAt: Date.now(), type: 'point', latlng: [e.lnglat.getLat(), e.lnglat.getLng()], color: selectedColor, coordSystem: 'GCJ02' }; editing = -1; showEditor(); } else { vertices.push([e.lnglat.getLat(), e.lnglat.getLng()]); updatePreview(); } }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
+async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 4, center: [104, 35], viewMode: '2D', mapStyle: 'amap://styles/normal', resizeEnable: true }); map.on('click', e => { if (!currentUser || !$('#modal').classList.contains('hidden')) return; if (mode === 'point') placePoint(e); else addDrawingVertex(e); }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
 
 window.addEventListener('offline', () => status('离线 · 高德底图需要网络'));
 setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; try { const remote = await apiRequest('/api/sync'); const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
