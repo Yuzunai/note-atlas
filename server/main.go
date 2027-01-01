@@ -213,13 +213,18 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			changePassword(w, r)
 			return
 		}
-	case "/api/auth/me", "/api/sync", "/api/color-settings":
+	case "/api/auth/me", "/api/sync", "/api/color-settings", "/api/avatar":
 		current, err := authenticatedUser(r)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 		switch r.URL.Path {
+		case "/api/avatar":
+			if r.Method == http.MethodGet || r.Method == http.MethodPut {
+				handleAvatar(w, r, current)
+				return
+			}
 		case "/api/color-settings":
 			if r.Method == http.MethodPut {
 				writeColorSettings(w, r, current)

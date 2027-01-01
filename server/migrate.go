@@ -13,7 +13,7 @@ import (
 
 // Parent rows first for inserts, last for deletes. migration_state is local to each database.
 var migrationTables = []struct{ name, columns string }{
-	{"users", "id,username,username_key,password_salt,password_hash,created_at,role,disabled,deleted_at"},
+	{"users", "id,username,username_key,password_salt,password_hash,created_at,role,disabled,deleted_at,avatar_data"},
 	{"sessions", "token_hash,user_id,expires_at,created_at,deleted_at"},
 	{"admin_sessions", "token_hash,user_id,expires_at,created_at,deleted_at"},
 	{"user_maps", "user_id,annotations_json,updated_at,deleted_at,color_settings,color_updated_at"},

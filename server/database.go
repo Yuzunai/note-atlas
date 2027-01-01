@@ -146,6 +146,9 @@ func initializeSQLiteSchema(database *sql.DB) error {
 	if err = ensureSQLiteColumn(database, "users", "disabled", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	if err = ensureSQLiteColumn(database, "users", "avatar_data", "TEXT NULL"); err != nil {
+		return err
+	}
 	if err = ensureSQLiteColumn(database, "user_maps", "color_settings", "TEXT NULL"); err != nil {
 		return err
 	}
@@ -240,6 +243,9 @@ func initializeMariaDBSchema(database *sql.DB) error {
 		if err := ensureMariaDBColumn(database, table, "deleted_at", "BIGINT NOT NULL DEFAULT 0"); err != nil {
 			return err
 		}
+	}
+	if err := ensureMariaDBColumn(database, "users", "avatar_data", "MEDIUMTEXT NULL"); err != nil {
+		return err
 	}
 	if err := ensureMariaDBColumn(database, "user_maps", "color_settings", "TEXT NULL"); err != nil {
 		return err
