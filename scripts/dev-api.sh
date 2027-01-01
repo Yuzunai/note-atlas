@@ -7,7 +7,7 @@ cleanup() {
 trap 'cleanup; exit 0' INT TERM
 trap cleanup EXIT
 fingerprint() {
-  find . -type f \( -name '*.go' -o -name go.mod -o -name go.sum \) -exec sha256sum {} \; | sort | sha256sum
+  find . ../server -type f \( -name '*.go' -o -name go.mod -o -name go.sum \) -exec sha256sum {} \; | sort | sha256sum
 }
 previous=
 while :; do

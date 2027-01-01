@@ -19,8 +19,8 @@ fi
 
 export DATABASE_DRIVER=mariadb
 running=$(docker compose ps --status running --services)
-if [ "${2:-}" != --dry-run ] && echo "$running" | grep -qx fieldmap; then
-    echo "请先运行 docker compose stop admin fieldmap 停止写入。" >&2
+if [ "${2:-}" != --dry-run ] && echo "$running" | grep -Eq "^(fieldmap|admin-api)$"; then
+    echo "请先运行 docker compose stop admin admin-api fieldmap 停止写入。" >&2
     exit 1
 fi
 docker compose build fieldmap

@@ -23,7 +23,7 @@ description: "在送单地图 FieldMap 仓库开发功能、修复问题、调�
 | --- | --- |
 | 主应用 | 根目录的 `index.html`、`src.js`、`style.css`。Vite 和原生 JavaScript，负责高德地图、标注、调色板、导入导出、账号缓存和同步。 |
 | 管理端 | `admin/` 是独立 Vite 项目。账号管理、邀请码和广播界面在 `admin/src.js`，生产环境由 `admin/nginx.conf` 将 `/api/` 转发给 Go。 |
-| Go 后端 | `backend/` 是独立 Go 模块。`main.go` 负责主应用认证、地图同步、高德代理和静态资源，`admin.go` 负责管理权限、邀请码与广播，`database.go` 负责建表、升级和迁移。 |
+| 共享 Go 服务代码 | `backend/` 是独立 Go 模块。`main.go` 负责主应用认证、地图同步、高德代理和静态资源，`admin.go` 负责管理权限、邀请码与广播，`database.go` 负责建表、升级和迁移。 |
 | 存储 | 两种部署方式均由 `DATABASE_DRIVER` 选择 SQLite 或 MariaDB。未设置时独立运行默认 SQLite，Compose 默认 MariaDB。个人标注在 `user_maps`，全局广播在 `broadcast_maps`，浏览器按账号缓存个人标注。 |
 
 ## 开发规范
@@ -45,8 +45,8 @@ description: "在送单地图 FieldMap 仓库开发功能、修复问题、调�
 | 场景 | 操作 |
 | --- | --- |
 | 主应用开发 | 用 `npm ci` 安装依赖。在两个终端分别运行 `npm run api` 和 `npm run dev`。Vite 将 `/api` 和 `/_AMapService` 代理到 3001。 |
-| 管理端开发 | 运行 `npm --prefix admin ci` 和 `npm run admin:dev`。开发端口为 5174，默认代理到 8080，可配合 Compose 或 `npm start` 启动的 Go 服务。 |
-| 构建 | 主应用使用 `npm run build`，管理端使用 `npm run admin:build`，后端使用 `go -C backend build -o /tmp/fieldmap .`。 |
+| 管理端开发 | 运行 `npm --prefix admin ci` 和 `npm run admin:dev`。开发端口为 5174，默认代理到 8082，使用 `npm run admin:api` 启动管理 API。 |
+| 构建 | 主应用使用 `npm run build`，管理端使用 `npm run admin:build`，主后端使用 `go -C backend build -o /tmp/fieldmap .`，管理后端使用 `go -C admin-backend build -o /tmp/fieldmap-admin .`。 |
 
 ## Linux 与 Docker 部署
 
@@ -54,8 +54,8 @@ description: "在送单地图 FieldMap 仓库开发功能、修复问题、调�
 
 1. 配置根目录 `.env` 中的 `AMAP_KEY`、`AMAP_SECURITY_CODE`。Compose 合并 `compose.base.yml` 与选定数据库配置。`DATABASE_DRIVER=sqlite` 读写 `./data/fieldmap.sqlite`，不启动 MariaDB。`DATABASE_DRIVER=mariadb` 需要 `MARIADB_ROOT_PASSWORD` 和 `DB_PASSWORD`，应用使用非 root 的 `DB_USER`。切换前备份数据，切换后运行 `docker compose up -d --remove-orphans` 移除旧服务容器。两库不会自动同步。留空 `ADMIN_PASSWORD` 时，Go 服务生成密码并保存在持久卷中。
 2. 首次部署执行 `docker compose up -d --build`。仅更新主应用或 Go 时执行 `docker compose up -d --build fieldmap`，仅更新管理端时执行 `docker compose up -d --build --no-deps admin`。
-3. 使用 `docker compose ps` 查看服务状态。主应用在 `http://localhost:8080/`，健康检查路径为 `/healthz`，管理端在 `http://localhost:8081/`。MariaDB 仅在容器网络内提供服务。
-4. 需要带数据切库时，先按 `backend/README.md` 的“双向迁移与切库”操作，再改驱动。使用 `scripts/migrate-db.sh to-sqlite` 或 `to-mariadb`，先加 `--dry-run` 统计源库，备份并停写后迁移。`--replace` 会整体覆盖已有业务数据，仅在用户授权覆盖时使用。维护新表或字段时同步更新 `backend/migrate.go`。MariaDB 数据绑定到 `./data/${DB_NAME:-fieldmap}`，保留 `fieldmap-admin-secret` 卷。
+3. 使用 `docker compose ps` 查看服务状态。主应用在 `http://localhost:8000/`，健康检查路径为 `/healthz`，管理端在 `http://localhost:8001/`。MariaDB 仅在容器网络内提供服务。
+4. 需要带数据切库时，先按 `backend/README.md` 的“双向迁移与切库”操作，再改驱动。使用 `scripts/migrate-db.sh to-sqlite` 或 `to-mariadb`，先加 `--dry-run` 统计源库，备份并停写后迁移。`--replace` 会整体覆盖已有业务数据，仅在用户授权覆盖时使用。维护新表或字段时同步更新 `server/migrate.go`。MariaDB 数据绑定到 `./data/${DB_NAME:-fieldmap}`，保留 `fieldmap-admin-secret` 卷。
 
 Linux 原生部署时，构建主应用和 Go 后端，设置 `STATIC_DIR` 指向主应用 `dist/` 的绝对路径，在配置目录启动 Go 二进制。需要管理端时，独立构建并用 Nginx 托管 `admin/dist/`，将代理上游改为实际 Go 地址，例如 `127.0.0.1:8080`。
 

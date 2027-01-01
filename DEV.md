@@ -4,10 +4,10 @@
 
 ```bash
 docker compose -f compose.dev.yml up -d
-docker compose -f compose.dev.yml logs -f api web admin
+docker compose -f compose.dev.yml logs -f api admin-api web admin
 ```
 
-主应用 http://localhost:3000 ，管理后台 http://localhost:5174 ，API http://localhost:3001/healthz 。
+主应用 http://localhost:3000 ，管理后台 http://localhost:5174 ，主 API http://localhost:3001/healthz ，管理 API http://localhost:3002/healthz 。
 
 前端由 Vite 热更新，Go 文件变化时自动编译并重启 API。编译失败时保留上一次成功运行的版本，查看 api 日志。修改依赖后重启对应服务以重新安装或编译。修改 .env 后运行上述 up 命令以重新创建受影响的容器。
 

@@ -1,18 +1,18 @@
 # FieldMap Go 后端
 
-这是一个独立的 Go API 项目，负责账号登录、邀请码、管理员权限、地图同步和高德地图服务代理。独立运行和 Docker Compose 均支持 SQLite 和 MariaDB。
+这是主应用的 Go API 项目，负责账号登录、地图同步和高德地图服务代理。管理 API 位于 `admin-backend/`，共享数据库和认证代码位于 `server/`。独立运行和 Docker Compose 均支持 SQLite 和 MariaDB。
 
 ## 本地运行
 
 需要 Go 1.27 或更新版本。
 
 ```sh
-cd backend
 cp .env.example .env
+cd backend
 go run .
 ```
 
-服务默认监听 `http://localhost:8080`。首次启动会创建 SQLite 数据库和所需表。`GET /healthz` 可用于检查服务状态。
+原生服务默认监听 `http://localhost:8080`。首次启动会创建 SQLite 数据库和所需表。`GET /healthz` 可用于检查服务状态。
 
 主要配置项：
 
@@ -41,15 +41,7 @@ go build -trimpath -o fieldmap .
 
 ## Docker
 
-从项目根目录执行：
-
-```sh
-docker build -t fieldmap-go-backend ./backend
-docker run --rm -p 8080:8080 \
-  -v "$(pwd)/backend/data:/app/data" \
-  --env-file backend/.env \
-  fieldmap-go-backend
-```
+在项目根目录运行 `docker compose up -d --build`。主应用使用根目录 Dockerfile，管理 API 使用 `admin-backend/Dockerfile`，两者共用数据库。管理前端通过 admin-api 访问管理接口。
 
 ### Compose 数据库选择
 
@@ -66,9 +58,9 @@ docker run --rm -p 8080:8080 \
 
 两库独立存储。MariaDB 首次迁移会检查 `./data/fieldmap.sqlite` 和 `./data/legacy-sqlite/fieldmap.sqlite`，已有迁移记录时跳过。旧部署升级前应停止 MariaDB，将原 `fieldmap-mariadb` 卷内容复制到对应数据库目录。旧 `fieldmap-data` 卷中的 SQLite 文件可复制到 `./data/legacy-sqlite`。切换数据库不会持续同步数据，也不会将 MariaDB 的新数据回写到 SQLite。
 
-主地图在 `http://localhost:8080/`，独立管理前端在 `http://localhost:8081/`。顶级管理员 `admin` 不写入用户表；`ADMIN_PASSWORD` 留空时，随机密码保存到持久化文件并写入 Go 服务日志，可用 `docker compose logs fieldmap` 查看。管理后台可以生成/撤销邀请码、禁用/删除用户、调整普通用户管理员角色，并更新全局广播标注。
+主地图在 `http://localhost:8000/`，独立管理前端在 `http://localhost:8001/`。顶级管理员 `admin` 不写入用户表；`ADMIN_PASSWORD` 留空时，随机密码保存到持久化文件并写入 Go 服务日志，可用 `docker compose logs admin-api` 查看。管理后台可以生成/撤销邀请码、禁用/删除用户、调整普通用户管理员角色，并更新全局广播标注。
 
-独立管理前端源文件位于项目根目录的 `admin/`，可用 `npm --prefix admin run dev` 开发或 `npm --prefix admin run build` 单独构建。它在 Compose 中作为独立服务监听 8081，并通过 Nginx 代理到 Go API。
+独立管理前端源文件位于项目根目录的 `admin/`，可用 `npm --prefix admin run dev` 开发或 `npm --prefix admin run build` 单独构建。它在 Compose 中作为独立服务监听 8001，并通过 Nginx 代理到 Go API。
 
 ## 双向迁移与切库
 
@@ -79,7 +71,7 @@ docker run --rm -p 8080:8080 \
 | MariaDB → SQLite | `./scripts/migrate-db.sh to-sqlite --dry-run` | `./scripts/migrate-db.sh to-sqlite` |
 | SQLite → MariaDB | `./scripts/migrate-db.sh to-mariadb --dry-run` | `./scripts/migrate-db.sh to-mariadb` |
 
-1. 核对方向和预览结果。预览不检查目标库。等待设备同步完成，备份两库，再执行 `docker compose stop admin fieldmap`。若有其他写入进程也需停止。
+1. 核对方向和预览结果。预览不检查目标库。等待设备同步完成，备份两库，再执行 `docker compose stop admin admin-api fieldmap`。若有其他写入进程也需停止。
 2. 执行对应的写入命令。源库为空会停止。目标已有业务数据时默认拒绝写入，确认要用源库完整替换目标库时在命令末尾加 `--replace`。两边独有的数据不会合并。
 3. 覆盖前自动将目标库六张业务表备份到 `./data/backups/*.sqlite`，包括账号及角色、普通会话、后台会话、个人标注、邀请码和广播标注。备份含敏感数据，按数据库文件保管。迁移标记归各库独立管理，虚拟 admin 密码仍来自环境变量或密钥卷。
 4. 工具先初始化目标表结构，然后在同一个事务中替换业务数据、核对各表行数并提交。失败时保持原来的 `DATABASE_DRIVER`，可用 `docker compose up -d` 恢复原服务。成功后将 `.env` 中的 `DATABASE_DRIVER` 改成目标值，运行 `docker compose up -d --remove-orphans`。确认账号、标注和广播正常后再清理备份。

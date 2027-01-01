@@ -1,4 +1,6 @@
+# MariaDB 模式启动数据库，并补充 fieldmap 的连接配置。
 services:
+  # 数据库仅在 Compose 内部网络提供服务。
   mariadb:
     image: mariadb:11.8
     environment:
@@ -6,8 +8,10 @@ services:
       MARIADB_DATABASE: ${DB_NAME:-fieldmap}
       MARIADB_USER: ${DB_USER:-fieldmap_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    # 数据文件直接保存在宿主机对应的数据库目录。
     volumes:
       - ./data/${DB_NAME:-fieldmap}:/var/lib/mysql
+    # 检查连接和 InnoDB 初始化状态。
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -16,6 +20,7 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # 与 compose.base.yml 中的 fieldmap 服务合并。
   fieldmap:
     environment:
       DATABASE_DRIVER: mariadb
@@ -26,9 +31,21 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       SQLITE_IMPORT_PATH: /app/import/fieldmap.sqlite
       SQLITE_LEGACY_PATH: /app/legacy-sqlite/fieldmap.sqlite
+    # 只读挂载 SQLite 文件供首次迁移使用。
     volumes:
       - ./data:/app/import:ro
       - ./data/legacy-sqlite:/app/legacy-sqlite:ro
+    # 数据库健康后再启动应用。
     depends_on:
       mariadb:
         condition: service_healthy
+
+  # 管理 API 使用同一数据库，启动前等待主服务完成初始化。
+  admin-api:
+    environment:
+      DATABASE_DRIVER: mariadb
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-fieldmap}
+      DB_USER: ${DB_USER:-fieldmap_app}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}

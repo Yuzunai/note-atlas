@@ -1,24 +1,48 @@
+# 生产环境公共服务，数据库配置由入口文件合并。
 services:
+  # Go API 与主地图静态页面。
   fieldmap:
     build: .
     env_file:
       - .env
     environment:
       PORT: 8080
-      ADMIN_PASSWORD_FILE: /app/secrets/admin-password
+    # 宿主机 8000 映射到应用 HTTP 端口。
     ports:
-      - "8080:8080"
-    volumes:
-      - fieldmap-admin-secret:/app/secrets
+      - "8000:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
     restart: unless-stopped
 
+  # 独立管理 API，负责管理员认证和账号、广播管理。
+  admin-api:
+    build:
+      context: .
+      dockerfile: admin-backend/Dockerfile
+    env_file:
+      - .env
+    environment:
+      PORT: 8082
+      ADMIN_PASSWORD_FILE: /app/secrets/admin-password
+    volumes:
+      - fieldmap-admin-secret:/app/secrets
+    depends_on:
+      fieldmap:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 独立管理后台，Nginx 将后台 API 请求转发给 admin-api。
   admin:
     build: ./admin
     ports:
-      - "8081:80"
+      - "8001:80"
     depends_on:
-      - fieldmap
+      - admin-api
     restart: unless-stopped
 
 volumes:
+  # 管理员密码持久卷。
   fieldmap-admin-secret:

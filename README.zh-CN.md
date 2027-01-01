@@ -23,7 +23,7 @@ docker compose up -d --build
 
 将 `AMAP_KEY` 和 `AMAP_SECURITY_CODE` 设置为高德 Web JS API 凭据。示例默认使用 SQLite。使用 MariaDB 时设置 `DATABASE_DRIVER=mariadb`，并将两个数据库密码替换为不同的强密码。
 
-主应用位于 http://localhost:8080 ，管理后台位于 http://localhost:8081 。通过 `docker compose ps` 查看状态，API 健康检查地址为 http://localhost:8080/healthz 。
+主应用位于 http://localhost:8000 ，管理后台位于 http://localhost:8001 。通过 `docker compose ps` 查看状态，API 健康检查地址为 http://localhost:8000/healthz 。
 
 在 `.env` 中设置顶级 `admin` 账号的 `ADMIN_PASSWORD`。留空时服务会生成密码并保存到管理员密钥卷，首次生成时可从 fieldmap 服务日志获取。普通用户注册需要邀请码。
 
@@ -64,7 +64,7 @@ npm run dev
 npm run admin:dev
 ```
 
-Vite 使用 5173 和 5174 端口，API 使用 3001 端口。
+Vite 使用 5173 和 5174 端口，主 API 使用 3001 端口。另开终端运行 `npm run admin:api`，管理 API 使用 8082 端口。
 
 ## 构建
 
@@ -72,13 +72,15 @@ Vite 使用 5173 和 5174 端口，API 使用 3001 端口。
 npm run build
 npm run admin:build
 go -C backend build -o /tmp/fieldmap .
+go -C admin-backend build -o /tmp/fieldmap-admin .
 ```
 
 ## 项目结构
 
 - `src.js`、`style.css` 主地图界面
 - `admin/` 独立管理前端
-- `backend/` Go API、数据库和认证
+- `backend/`、`admin-backend/` 独立 Go 服务入口
+- `server/` 共享数据库、认证和 API 实现
 - `compose.*.yml` 部署与开发服务
 - `scripts/` 开发和数据库迁移脚本
 

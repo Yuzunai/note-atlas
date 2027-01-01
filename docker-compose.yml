@@ -1,4 +1,5 @@
-# Keep existing deployments on MariaDB when DATABASE_DRIVER is unset.
+# 生产部署入口，合并基础服务和选定的数据库配置。
+# 未设置 DATABASE_DRIVER 时默认使用 MariaDB。
 include:
   - path:
       - compose.base.yml

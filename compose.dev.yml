@@ -1,11 +1,39 @@
+# 独立的热更新开发环境，使用单独的网络和数据库目录。
 name: fieldmap-dev
 services:
+  # 监听 Go 源码变化并重新编译 API。
   api:
     image: golang:1.27-alpine
     working_dir: /workspace/backend
     env_file: .env
     environment:
       PORT: "3001"
+      DATABASE_DRIVER: mariadb
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_NAME: fieldmap_dev
+    volumes:
+      - .:/workspace
+      - dev-go-mod:/go/pkg/mod
+      - dev-go-cache:/root/.cache/go-build
+    command: ["sh", "/workspace/scripts/dev-api.sh"]
+    ports:
+      - "127.0.0.1:3001:3001"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+    depends_on:
+      mariadb:
+        condition: service_healthy
+  # 管理 API 单独编译运行，共用开发数据库。
+  admin-api:
+    image: golang:1.27-alpine
+    working_dir: /workspace/admin-backend
+    env_file: .env
+    environment:
+      PORT: "3002"
       DATABASE_DRIVER: mariadb
       DB_HOST: mariadb
       DB_PORT: "3306"
@@ -18,10 +46,11 @@ services:
       - dev-secrets:/secrets
     command: ["sh", "/workspace/scripts/dev-api.sh"]
     ports:
-      - "127.0.0.1:3001:3001"
+      - "127.0.0.1:3002:3002"
     depends_on:
-      mariadb:
+      api:
         condition: service_healthy
+  # 主地图 Vite 开发服务。
   web:
     image: node:22-alpine
     working_dir: /workspace
@@ -36,6 +65,7 @@ services:
       - "127.0.0.1:3000:5173"
     depends_on:
       - api
+  # 管理端 Vite 开发服务。
   admin:
     image: node:22-alpine
     working_dir: /workspace/admin
@@ -43,13 +73,14 @@ services:
       - ./admin:/workspace/admin
       - dev-admin-mod:/workspace/admin/node_modules
     environment:
-      API_UPSTREAM: http://api:3001
+      API_UPSTREAM: http://admin-api:3002
       CHOKIDAR_USEPOLLING: "true"
     command: ["sh", "-c", "npm ci && npm run dev"]
     ports:
       - "127.0.0.1:5174:5174"
     depends_on:
-      - api
+      - admin-api
+  # 开发数据库，与生产数据目录隔离。
   mariadb:
     image: mariadb:11.8
     environment:
@@ -58,6 +89,7 @@ services:
       MARIADB_USER: ${DB_USER:-fieldmap_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     volumes:
+      # 持久化开发数据库文件。
       - ./data/fieldmap_dev:/var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
@@ -65,6 +97,7 @@ services:
       timeout: 3s
       retries: 30
 volumes:
+  # 管理员密码、Go 缓存和前端依赖使用独立持久卷。
   dev-secrets:
   dev-go-mod:
   dev-go-cache:
