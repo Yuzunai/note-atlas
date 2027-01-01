@@ -1,4 +1,4 @@
-package fieldmap
+package noteatlas
 
 import (
 	"crypto/sha256"
@@ -9,8 +9,8 @@ import (
 )
 
 const sessionTTL = 30 * 24 * time.Hour
-const sessionCookieName = "fieldmap_session"
-const adminSessionCookieName = "fieldmap_admin_session"
+const sessionCookieName = "note_atlas_session"
+const legacySessionCookieName = "fieldmap_session"
 
 func refreshSession(w http.ResponseWriter, r *http.Request) {
 	current, authErr := authenticatedUser(r)
@@ -37,6 +37,9 @@ func refreshSession(w http.ResponseWriter, r *http.Request) {
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	setNamedSessionCookie(w, r, sessionCookieName, "/", token)
+	if _, err := r.Cookie(legacySessionCookieName); err == nil {
+		clearNamedSessionCookie(w, r, legacySessionCookieName, "/")
+	}
 }
 
 func setNamedSessionCookie(w http.ResponseWriter, r *http.Request, name, cookiePath, token string) {
@@ -55,6 +58,7 @@ func setNamedSessionCookie(w http.ResponseWriter, r *http.Request, name, cookieP
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	clearNamedSessionCookie(w, r, sessionCookieName, "/")
+	clearNamedSessionCookie(w, r, legacySessionCookieName, "/")
 }
 
 func clearNamedSessionCookie(w http.ResponseWriter, r *http.Request, name, cookiePath string) {
@@ -98,8 +102,10 @@ func createAdminSession(userID any) (string, error) {
 }
 
 func requestSessionToken(r *http.Request) (string, bool) {
-	if cookie, err := r.Cookie(sessionCookieName); err == nil && len(cookie.Value) >= 40 {
-		return cookie.Value, true
+	for _, name := range []string{sessionCookieName, legacySessionCookieName} {
+		if cookie, err := r.Cookie(name); err == nil && len(cookie.Value) >= 40 {
+			return cookie.Value, true
+		}
 	}
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	token = strings.TrimSpace(token)

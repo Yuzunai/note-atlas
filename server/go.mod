@@ -1,4 +1,4 @@
-module fieldmap
+module note-atlas
 
 go 1.27.0
 

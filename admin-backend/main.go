@@ -1,5 +1,5 @@
 package main
 
-import "fieldmap"
+import "note-atlas"
 
-func main() { fieldmap.RunAdmin() }
+func main() { noteatlas.RunAdmin() }

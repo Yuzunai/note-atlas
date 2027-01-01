@@ -1,8 +1,8 @@
-module fieldmap-main
+module note-atlas-main
 
 go 1.27.0
 
-require fieldmap v0.0.0
+require note-atlas v0.0.0
 
 require (
 	filippo.io/edwards25519 v1.1.0 // indirect
@@ -20,4 +20,4 @@ require (
 	modernc.org/sqlite v1.64.0 // indirect
 )
 
-replace fieldmap => ../server
+replace note-atlas => ../server

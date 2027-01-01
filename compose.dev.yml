@@ -1,5 +1,5 @@
 # 独立的热更新开发环境，使用单独的网络和数据库目录。
-name: fieldmap-dev
+name: note-atlas-dev
 services:
   # 独立身份数据库与签名私钥仅挂载给身份服务。
   identity:
@@ -34,14 +34,14 @@ services:
     environment:
       AMAP_KEY: ${AMAP_KEY:-}
       AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
-      DB_USER: ${DB_USER:-fieldmap_app}
+      DB_USER: ${DB_USER:-note_atlas_app}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
       PORT: "3001"
       IDENTITY_URL: http://identity:3003
       DATABASE_DRIVER: mariadb
       DB_HOST: mariadb
       DB_PORT: "3306"
-      DB_NAME: fieldmap_dev
+      DB_NAME: ${DEV_DB_NAME:-note_atlas_dev}
     volumes:
       - .:/workspace
       - dev-go-mod:/go/pkg/mod
@@ -70,7 +70,7 @@ services:
       DATABASE_DRIVER: mariadb
       DB_HOST: mariadb
       DB_PORT: "3306"
-      DB_NAME: fieldmap_dev
+      DB_NAME: ${DEV_DB_NAME:-note_atlas_dev}
     volumes:
       - .:/workspace
       - dev-go-mod:/go/pkg/mod
@@ -119,12 +119,12 @@ services:
     image: mariadb:11.8
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD}
-      MARIADB_DATABASE: fieldmap_dev
-      MARIADB_USER: ${DB_USER:-fieldmap_app}
+      MARIADB_DATABASE: ${DEV_DB_NAME:-note_atlas_dev}
+      MARIADB_USER: ${DB_USER:-note_atlas_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     volumes:
       # 持久化开发数据库文件。
-      - ./data/fieldmap_dev:/var/lib/mysql
+      - ./data/${DEV_DB_NAME:-note_atlas_dev}:/var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -133,6 +133,7 @@ services:
 volumes:
   # 管理员密码、Go 缓存和前端依赖使用独立持久卷。
   dev-identity:
+    name: ${DEV_IDENTITY_VOLUME:-note-atlas-dev_dev-identity}
   dev-go-mod:
   dev-go-cache:
   dev-web-mod:

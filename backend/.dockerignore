@@ -2,4 +2,4 @@
 .env.*
 !.env.example
 data/
-fieldmap
+note-atlas

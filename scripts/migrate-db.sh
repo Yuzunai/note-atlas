@@ -13,20 +13,20 @@ case "${2:-}" in ''|--dry-run|--replace) ;; *) usage ;; esac
 # Use only this process's environment. Never edit the deployment's .env.
 if [ "$1" = to-mariadb ] && [ "${2:-}" = --dry-run ]; then
     export DATABASE_DRIVER=sqlite
-    docker compose build fieldmap
-    exec docker compose run --rm --no-deps -T fieldmap migrate "$@"
+    docker compose build note-atlas
+    exec docker compose run --rm --no-deps -T note-atlas migrate "$@"
 fi
 
 export DATABASE_DRIVER=mariadb
 running=$(docker compose ps --status running --services)
-if [ "${2:-}" != --dry-run ] && echo "$running" | grep -Eq "^(fieldmap|admin-api)$"; then
-    echo "请先运行 docker compose stop admin admin-api fieldmap 停止写入。" >&2
+if [ "${2:-}" != --dry-run ] && echo "$running" | grep -Eq "^(note-atlas|fieldmap|admin-api)$"; then
+    echo "请先运行 docker compose stop admin admin-api note-atlas 停止写入。" >&2
     exit 1
 fi
-docker compose build fieldmap
+docker compose build note-atlas
 if ! echo "$running" | grep -qx mariadb; then
     trap 'docker compose stop mariadb' EXIT
     docker compose up -d --wait mariadb
 fi
 docker compose run --rm --no-deps -T -v "$PWD/data:/app/data" \
-    -e DATABASE_PATH=/app/data/fieldmap.sqlite fieldmap migrate "$@"
+    note-atlas migrate "$@"

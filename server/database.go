@@ -1,8 +1,9 @@
-package fieldmap
+package noteatlas
 
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -16,6 +17,30 @@ import (
 
 var dbDriver string
 
+func sqlitePath() (string, error) {
+	if filename := os.Getenv("DATABASE_PATH"); filename != "" {
+		return resolveConfigPath(filename), nil
+	}
+	root := envOr("NOTE_ATLAS_ROOT", envOr("FIELDMAP_ROOT", configDir))
+	dir, err := filepath.Abs(filepath.Join(root, "data"))
+	if err != nil {
+		return "", err
+	}
+	filename := filepath.Join(dir, "note-atlas.sqlite")
+	// 已有部署继续使用原库，避免升级后创建空库。
+	if _, err := os.Stat(filename); errors.Is(err, os.ErrNotExist) {
+		legacy := filepath.Join(dir, "fieldmap.sqlite")
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	}
+	return filename, nil
+}
+
 // 按配置选择驱动。SQLite 使用单连接，确保连接级 PRAGMA 设置持续生效。
 func openDatabase() error {
 	driver := strings.ToLower(envOr("DATABASE_DRIVER", "sqlite"))
@@ -26,24 +51,13 @@ func openDatabase() error {
 		return fmt.Errorf("unsupported DATABASE_DRIVER %q", driver)
 	}
 	dbDriver = "sqlite"
-	filename := os.Getenv("DATABASE_PATH")
-	if filename == "" {
-		if projectRoot := os.Getenv("FIELDMAP_ROOT"); projectRoot != "" {
-			filename = filepath.Join(projectRoot, "data", "fieldmap.sqlite")
-			var err error
-			filename, err = filepath.Abs(filename)
-			if err != nil {
-				return err
-			}
-		} else {
-			filename = filepath.Join("data", "fieldmap.sqlite")
-		}
+	filename, err := sqlitePath()
+	if err != nil {
+		return err
 	}
-	filename = resolveConfigPath(filename)
 	if err := os.MkdirAll(filepath.Dir(filename), 0750); err != nil {
 		return err
 	}
-	var err error
 	db, err = sql.Open("sqlite", filename)
 	if err != nil {
 		return err
@@ -75,11 +89,11 @@ func openMariaDB() error {
 func connectMariaDB() error {
 	port := envOr("DB_PORT", "3306")
 	cfg := mysql.Config{
-		User:                 envOr("DB_USER", "fieldmap_app"),
+		User:                 envOr("DB_USER", "note_atlas_app"),
 		Passwd:               os.Getenv("DB_PASSWORD"),
 		Net:                  "tcp",
 		Addr:                 net.JoinHostPort(envOr("DB_HOST", "127.0.0.1"), port),
-		DBName:               envOr("DB_NAME", "fieldmap"),
+		DBName:               envOr("DB_NAME", "note_atlas"),
 		ParseTime:            true,
 		AllowNativePasswords: true,
 		Params:               map[string]string{"charset": "utf8mb4"},

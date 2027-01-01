@@ -1,9 +1,8 @@
-# SQLite 模式无需独立数据库容器，此配置补充到 fieldmap。
+# SQLite 模式无需独立数据库容器，此配置补充到 note-atlas。
 services:
-  fieldmap:
+  note-atlas:
     environment:
       DATABASE_DRIVER: sqlite
-      DATABASE_PATH: /app/data/fieldmap.sqlite
     # 宿主机 data 目录须允许应用写入。
     volumes:
       - ./data:/app/data

@@ -1,4 +1,4 @@
-package fieldmap
+package noteatlas
 
 import (
 	"database/sql"
@@ -25,17 +25,19 @@ var identityTables = []struct{ name, columns string }{
 func migrate(args []string) error {
 	if len(args) < 1 || len(args) > 2 || (args[0] != "to-sqlite" && args[0] != "to-mariadb") ||
 		(len(args) == 2 && args[1] != "--dry-run" && args[1] != "--replace") {
-		return errors.New("usage: fieldmap migrate {to-sqlite|to-mariadb} [--dry-run|--replace]")
+		return errors.New("usage: note-atlas migrate {to-sqlite|to-mariadb} [--dry-run|--replace]")
 	}
 	toMaria := args[0] == "to-mariadb"
 	preview := len(args) == 2 && args[1] == "--dry-run"
 	replace := len(args) == 2 && args[1] == "--replace"
-	path := resolveConfigPath(envOr("DATABASE_PATH", "data/fieldmap.sqlite"))
+	path, err := sqlitePath()
+	if err != nil {
+		return err
+	}
 	var source, target *sql.DB
-	var err error
 	if toMaria {
 		// Upgrade only a temporary copy, including any committed WAL pages.
-		tmp, err := os.MkdirTemp("", "fieldmap-source-")
+		tmp, err := os.MkdirTemp("", "note-atlas-source-")
 		if err != nil {
 			return err
 		}

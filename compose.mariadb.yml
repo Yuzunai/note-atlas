@@ -1,4 +1,4 @@
-# MariaDB 模式启动数据库，并补充 fieldmap 的连接配置。
+# MariaDB 模式启动数据库，并补充 note-atlas 的连接配置。
 services:
   # 数据库仅在 Compose 内部网络提供服务。
   mariadb:
@@ -6,12 +6,12 @@ services:
     image: mariadb:11.8
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD in .env}
-      MARIADB_DATABASE: ${DB_NAME:-fieldmap}
-      MARIADB_USER: ${DB_USER:-fieldmap_app}
+      MARIADB_DATABASE: ${DB_NAME:-note_atlas}
+      MARIADB_USER: ${DB_USER:-note_atlas_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     # 数据文件直接保存在宿主机对应的数据库目录。
     volumes:
-      - ./data/${DB_NAME:-fieldmap}:/var/lib/mysql
+      - ./data/${DB_NAME:-note_atlas}:/var/lib/mysql
     # 检查连接和 InnoDB 初始化状态。
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
@@ -21,14 +21,14 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  # 与 compose.base.yml 中的 fieldmap 服务合并。
-  fieldmap:
+  # 与 compose.base.yml 中的 note-atlas 服务合并。
+  note-atlas:
     environment:
       DATABASE_DRIVER: mariadb
       DB_HOST: mariadb
       DB_PORT: 3306
-      DB_NAME: ${DB_NAME:-fieldmap}
-      DB_USER: ${DB_USER:-fieldmap_app}
+      DB_NAME: ${DB_NAME:-note_atlas}
+      DB_USER: ${DB_USER:-note_atlas_app}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     # 数据库健康后再启动应用。
     depends_on:

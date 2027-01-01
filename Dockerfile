@@ -11,14 +11,13 @@ FROM golang:1.27-alpine AS backend
 WORKDIR /src
 COPY server/ ./server/
 COPY backend/ ./backend/
-RUN cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/fieldmap .
+RUN cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/note-atlas .
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates
 WORKDIR /app
-COPY --from=backend /out/fieldmap /app/fieldmap
+COPY --from=backend /out/note-atlas /app/note-atlas
 COPY --from=frontend /app/dist /app/dist
 ENV PORT=8080
-ENV DATABASE_PATH=/app/data/fieldmap.sqlite
 EXPOSE 8080
-ENTRYPOINT ["/app/fieldmap"]
+ENTRYPOINT ["/app/note-atlas"]

@@ -1,4 +1,4 @@
-package fieldmap
+package noteatlas
 
 import (
 	"bytes"
@@ -83,7 +83,7 @@ func signSession(id, name, role string) (string, error) {
 			avatar = "/api/avatar"
 		}
 	}
-	claims := tokenClaims{id, name, role, avatar, "fieldmap-identity", "fieldmap", time.Now().Add(sessionTTL).Unix(), base64.RawURLEncoding.EncodeToString(nonce)}
+	claims := tokenClaims{id, name, role, avatar, "note-atlas-identity", "note-atlas", time.Now().Add(sessionTTL).Unix(), base64.RawURLEncoding.EncodeToString(nonce)}
 	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
@@ -165,5 +165,10 @@ func verifyIdentityToken(token string) bool {
 		return false
 	}
 	var claims tokenClaims
-	return json.Unmarshal(payload, &claims) == nil && claims.Issuer == "fieldmap-identity" && claims.Audience == "fieldmap" && claims.Subject != "" && claims.Expires > time.Now().Unix()
+	if json.Unmarshal(payload, &claims) != nil || claims.Subject == "" || claims.Expires <= time.Now().Unix() {
+		return false
+	}
+	// 旧会话在原有效期内仍可使用，签发方和受众必须成对匹配。
+	return (claims.Issuer == "note-atlas-identity" && claims.Audience == "note-atlas") ||
+		(claims.Issuer == "fieldmap-identity" && claims.Audience == "fieldmap")
 }

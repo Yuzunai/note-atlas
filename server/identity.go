@@ -1,4 +1,4 @@
-package fieldmap
+package noteatlas
 
 import (
 	"crypto/rsa"

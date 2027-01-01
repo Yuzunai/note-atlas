@@ -22,7 +22,7 @@ services:
       retries: 30
     restart: unless-stopped
   # Go API 与主地图静态页面。
-  fieldmap:
+  note-atlas:
     container_name: note-atlas-app
     build: .
     environment:
@@ -53,7 +53,7 @@ services:
       PORT: 8082
       IDENTITY_URL: http://identity:8083
     depends_on:
-      fieldmap:
+      note-atlas:
         condition: service_healthy
     restart: unless-stopped
 

@@ -15,10 +15,10 @@ while :; do
   if [ "$current" != "$previous" ]; then
     previous=$current
     echo "Building API..."
-    if go build -o /tmp/fieldmap-next .; then
+    if go build -o /tmp/note-atlas-next .; then
       cleanup
-      mv /tmp/fieldmap-next /tmp/fieldmap-dev
-      /tmp/fieldmap-dev &
+      mv /tmp/note-atlas-next /tmp/note-atlas-dev
+      /tmp/note-atlas-dev &
       pid=$!
     else
       echo "Build failed; waiting for source changes."

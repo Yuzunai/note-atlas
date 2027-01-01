@@ -1,8 +1,8 @@
 package main
 
 import (
-	"fieldmap"
 	"log"
+	"note-atlas"
 	"os"
 )
 
@@ -11,10 +11,10 @@ func main() {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: import-identity <new-sqlite-path>")
 		}
-		if err := fieldmap.ImportIdentity(os.Args[2]); err != nil {
+		if err := noteatlas.ImportIdentity(os.Args[2]); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	fieldmap.RunIdentity()
+	noteatlas.RunIdentity()
 }
