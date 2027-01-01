@@ -7,7 +7,7 @@ services:
       MARIADB_USER: ${DB_USER:-fieldmap_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     volumes:
-      - fieldmap-mariadb:/var/lib/mysql
+      - ./data/${DB_NAME:-fieldmap}:/var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -28,11 +28,7 @@ services:
       SQLITE_LEGACY_PATH: /app/legacy-sqlite/fieldmap.sqlite
     volumes:
       - ./data:/app/import:ro
-      - fieldmap-data:/app/legacy-sqlite:ro
+      - ./data/legacy-sqlite:/app/legacy-sqlite:ro
     depends_on:
       mariadb:
         condition: service_healthy
-
-volumes:
-  fieldmap-mariadb:
-  fieldmap-data:

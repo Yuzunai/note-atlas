@@ -9,6 +9,7 @@ services:
       DATABASE_DRIVER: mariadb
       DB_HOST: mariadb
       DB_PORT: "3306"
+      DB_NAME: fieldmap_dev
       ADMIN_PASSWORD_FILE: /secrets/admin-password
     volumes:
       - .:/workspace
@@ -53,18 +54,17 @@ services:
     image: mariadb:11.8
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD}
-      MARIADB_DATABASE: ${DB_NAME:-fieldmap}
+      MARIADB_DATABASE: fieldmap_dev
       MARIADB_USER: ${DB_USER:-fieldmap_app}
       MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
     volumes:
-      - dev-db:/var/lib/mysql
+      - ./data/fieldmap_dev:/var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 3s
       retries: 30
 volumes:
-  dev-db:
   dev-secrets:
   dev-go-mod:
   dev-go-cache:

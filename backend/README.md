@@ -58,13 +58,13 @@ docker run --rm -p 8080:8080 \
 | 配置 | 服务与存储 |
 | --- | --- |
 | `DATABASE_DRIVER=sqlite` | 只启动 fieldmap 和 admin。读写宿主机 `./data/fieldmap.sqlite`，目录需可写，无需 MariaDB 密码。Compose 固定容器内数据库路径。 |
-| `DATABASE_DRIVER=mariadb` | 另启动 mariadb，等待健康检查通过再启动 Go。设置 `DB_PASSWORD` 和 `MARIADB_ROOT_PASSWORD`，应用使用非 root 的 `DB_USER`。数据保存在 `fieldmap-mariadb` 卷中。 |
+| `DATABASE_DRIVER=mariadb` | 另启动 mariadb，等待健康检查通过再启动 Go。设置 `DB_PASSWORD` 和 `MARIADB_ROOT_PASSWORD`，应用使用非 root 的 `DB_USER`。数据目录为 `./data/${DB_NAME:-fieldmap}`。 |
 
 示例文件选择 SQLite。旧部署缺少该变量时 Compose 默认使用 MariaDB，独立 Go 默认使用 SQLite。
 
 切换前先备份数据，修改 `.env` 后执行 `docker compose up -d --remove-orphans`。此命令会移除同一 Compose 项目中不再定义的容器，包括切到 SQLite 后的旧 MariaDB 容器，保留命名卷。用 `docker compose config --services` 查看所选服务。
 
-两库独立存储。MariaDB 首次迁移会检查 `./data/fieldmap.sqlite` 和旧卷 `fieldmap-data` 中的 SQLite 文件，已有迁移记录时跳过。切换数据库不会持续同步数据，也不会将 MariaDB 的新数据回写到 SQLite。
+两库独立存储。MariaDB 首次迁移会检查 `./data/fieldmap.sqlite` 和 `./data/legacy-sqlite/fieldmap.sqlite`，已有迁移记录时跳过。旧部署升级前应停止 MariaDB，将原 `fieldmap-mariadb` 卷内容复制到对应数据库目录。旧 `fieldmap-data` 卷中的 SQLite 文件可复制到 `./data/legacy-sqlite`。切换数据库不会持续同步数据，也不会将 MariaDB 的新数据回写到 SQLite。
 
 主地图在 `http://localhost:8080/`，独立管理前端在 `http://localhost:8081/`。顶级管理员 `admin` 不写入用户表；`ADMIN_PASSWORD` 留空时，随机密码保存到持久化文件并写入 Go 服务日志，可用 `docker compose logs fieldmap` 查看。管理后台可以生成/撤销邀请码、禁用/删除用户、调整普通用户管理员角色，并更新全局广播标注。
 
