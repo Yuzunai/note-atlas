@@ -23,7 +23,7 @@ const avatar = initAvatar();
 const { drawer, setDrawerState } = initDrawer();
 const editor = initEditor(render, color => palette.setColor(color));
 const palette = initPalette(editor.refreshPreviewColor);
-const sync = initSync(render, palette);
+const sync = initSync(render, palette, migrateCoordinates);
 const { renderOverlays, getOverlays } = initOverlays(editor, sync.persist);
 const { focusAnnotation } = initNavigation(setDrawerState, getOverlays);
 const { renderList, updatePublishAccess } = initList({
@@ -50,8 +50,7 @@ async function start() {
     await createMap(mapStyle);
     centerOnInitialLocation();
     editor.bindMapClicks();
-    await migrateCoordinates();
-    render();
+    render(false);
     await auth.restoreSession();
     status(state.user ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true);
   } catch (error) {

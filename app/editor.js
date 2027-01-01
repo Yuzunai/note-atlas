@@ -266,12 +266,16 @@ export function initEditor(render, setColor) {
     render();
   };
 
-  $('#close').onclick = () => {
+  function closeEditor() {
     editingBroadcast = null;
     editing = -1;
     draft = {};
+    $('#title').value = '';
+    $('#note').value = '';
     $('#modal').classList.add('hidden');
-  };
+  }
+
+  $('#close').onclick = closeEditor;
 
   function refreshPreviewColor() {
     if (mode !== 'point' && vertices.length) updatePreview();
@@ -299,6 +303,7 @@ export function initEditor(render, setColor) {
   }
 
   return {
+    closeEditor,
     openEditor,
     openBroadcastEditor,
     moveBroadcastPoint,

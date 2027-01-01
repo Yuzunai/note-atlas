@@ -49,6 +49,7 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     avatar.loadAvatar();
     localStorage.setItem('note-atlas-auth-user', JSON.stringify(state.user));
     await sync.restoreAccountData();
+    if (state.user !== result.user) return;
     updateAccessMode();
     $('#auth-message').textContent = '';
     render();
@@ -60,22 +61,26 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     palette.resetColors();
     clearTimeout(sessionRefreshTimer);
     state.user = null;
+    sync.resetSession();
+    editor.closeEditor();
     avatar.applyAvatar('');
     clearLegacyToken();
     localStorage.removeItem('note-atlas-auth-user');
     localStorage.removeItem('fieldmap-auth-user');
     updateAccessMode();
-    render();
+    render(false);
   }
 
   function scheduleSessionRefresh(delay = SESSION_REFRESH_INTERVAL) {
     clearTimeout(sessionRefreshTimer);
     sessionRefreshTimer = setTimeout(async () => {
-      if (!state.user) return;
+      const user = state.user;
+      if (!user) return;
       try {
         await apiRequest('/api/auth/refresh', 'POST');
-        scheduleSessionRefresh();
+        if (state.user === user) scheduleSessionRefresh();
       } catch (error) {
+        if (state.user !== user) return;
         if (error.message.includes('登录已失效')) forgetSession();
         else scheduleSessionRefresh(5 * 60 * 1000);
       }
@@ -191,7 +196,6 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     message.textContent = '';
     try {
       await apiRequest('/api/auth/password', 'POST', { currentPassword, newPassword });
-      sync.cancelPendingSync();
       closePasswordModal();
       forgetSession();
       setAuthMode('login');
@@ -209,7 +213,6 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     $('#main-logout').disabled = true;
     try {
       await apiRequest('/api/auth/logout', 'POST');
-      sync.cancelPendingSync();
       forgetSession();
     } catch (error) {
       status(`退出失败：${error.message}`);

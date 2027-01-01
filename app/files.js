@@ -15,8 +15,8 @@ function download(text, name, type) {
 }
 
 // 仅旧版缓存可能缺少坐标系标记。
-export async function migrateCoordinates() {
-  for (const item of state.items) {
+export async function migrateCoordinates(items) {
+  for (const item of items) {
     if (item.coordSystem === 'GCJ02' || !item.latlng) continue;
     if (item.type === 'point') item.latlng = await convertGps(item.latlng);
     else item.latlng = await Promise.all(item.latlng.map(convertGps));
@@ -39,7 +39,8 @@ export function initFileActions(render, getOverlays) {
   };
 
   $('#file').onchange = async event => {
-    if (!state.user) {
+    const user = state.user;
+    if (!user) {
       event.target.value = '';
       return;
     }
@@ -53,6 +54,10 @@ export function initFileActions(render, getOverlays) {
       for (const feature of features) {
         const item = await importFeature(feature, convertGps, () => selectedColor);
         if (item) incoming.push(item);
+      }
+      if (state.user !== user) {
+        event.target.value = '';
+        return;
       }
       if (!incoming.length) throw new Error('文件里没有可识别的点或区域');
       state.items.push(...incoming);
