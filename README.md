@@ -81,8 +81,9 @@ go -C admin-backend build -o /tmp/fieldmap-admin .
 
 ## Project layout
 
-- `src.js`, `style.css` — main map interface
-- `admin/` — independent admin frontend
+- `src.js`, `app/`, `style.css` — map entry point, feature modules, templates and styles
+- `admin/src.js`, `admin/app/` — admin entry point, user management and invitations
+- `tests/` — frontend tests using Node.js
 - `backend/` and `admin-backend/` — independent Go service entry points
 - `server/` — shared database, authentication and API implementation
 - `identity/` — identity service and account migration

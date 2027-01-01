@@ -30,9 +30,9 @@ description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调�
 
 | 模块 | 入口与职责 |
 | --- | --- |
-| 主应用 | 根目录的 `index.html`、`src.js`、`style.css`。Vite 和原生 JavaScript，负责高德地图、标注、调色板、导入导出、账号缓存和同步。 |
-| 管理端 | `admin/` 是独立 Vite 项目。账号管理、邀请码和广播界面在 `admin/src.js`，生产环境由 `admin/nginx.conf` 将 `/api/` 转发给 Go。 |
-| 共享 Go 服务代码 | `backend/` 是独立 Go 模块。`main.go` 负责主应用认证、地图同步、高德代理和静态资源，`admin.go` 负责管理权限、邀请码与广播，`database.go` 负责建表、升级和迁移。 |
+| 主应用 | 根目录 `src.js` 连接各模块并启动地图，`app/layout.html` 是页面模板，`style.css` 引入 `app/styles/`。地图、标注、账号和同步等模块在 `app/`，分工见 `DEV.md`。 |
+| 管理端 | `admin/` 是独立 Vite 项目。`admin/src.js` 负责登录和初始化，`admin/app/` 包含模板、账号管理和邀请码。生产环境由 `admin/nginx.conf` 将 `/api/` 转发给 Go。 |
+| 共享 Go 服务代码 | `backend/`、`admin-backend/` 和 `identity/` 共用 `server/` 包。路由见 `main.go`、`admin_server.go` 和 `identity.go`，地图同步与广播见 `map_sync.go` 和 `broadcast.go`，数据库初始化见 `database.go`。 |
 | 存储 | 两种部署方式均由 `DATABASE_DRIVER` 选择 SQLite 或 MariaDB。未设置时独立运行默认 SQLite，Compose 默认 MariaDB。个人标注在 `user_maps`，全局广播在 `broadcast_maps`，浏览器按账号缓存个人标注。 |
 
 ## 开发规范

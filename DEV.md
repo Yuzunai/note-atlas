@@ -1,4 +1,35 @@
-# Docker 热更新开发环境
+# 笔记地图开发指南
+
+## 从哪里开始读
+
+主应用的 `src.js` 负责装载 `app/layout.html`、连接各模块和启动地图。样式入口 `style.css` 按级联顺序引入 `app/styles/` 下的文件。
+
+| 要了解的行为 | 对应模块 |
+| --- | --- |
+| 高德地图加载、定位与手机抽屉 | `app/amap.js`、`location.js`、`drawer.js` |
+| 绘制、编辑、区域相交判断和地图覆盖物 | `app/editor.js`、`geometry.js`、`overlays.js` |
+| 标注字段、搜索、列表和批量操作 | `app/annotations.js`、`navigation.js`、`list.js` |
+| 颜色设置和地图主题 | `app/palette.js`、`theme.js` |
+| 文件读写、GeoJSON 和 KML 解析 | `app/files.js`、`formats.js` |
+| 登录、头像、账号缓存和同步 | `app/auth.js`、`avatar.js`、`state.js`、`sync.js` |
+| 管理端登录、用户管理和邀请码 | `admin/src.js`、`admin/app/users.js`、`admin/app/invites.js` |
+
+调试标注时，先看 `app/state.js` 中的当前账号、个人标注和广播。编辑草稿保留在编辑器内。保存后，`render()` 会刷新覆盖物和列表，再调用 `sync.persist()`。只改变搜索结果、分页等视图时使用 `render(false)`。标注内部按 `[纬度, 经度]` 存储，高德、GeoJSON 和 KML 使用 `[经度, 纬度]`。
+
+三个 Go 服务入口分别在 `backend/`、`admin-backend/` 和 `identity/`，共用 `server/` 包。主 API 路由从 `server/main.go` 开始，地图读写见 `map_sync.go` 和 `broadcast.go`。管理 API 由 `admin_server.go` 转发给身份服务，账号、会话、管理权限分别见 `auth.go`、`session.go` 和 `admin_auth.go`。数据库初始化从 `database.go` 进入，按驱动分别查看 `schema_sqlite.go` 和 `schema_mariadb.go`。
+
+## 本地验证
+
+在仓库根目录运行。前端逻辑测试使用 Node.js 内置测试工具，无需地图密钥。
+
+```bash
+node --test tests/*.test.js
+go -C server test ./...
+npm run build
+npm run admin:build
+```
+
+## Docker 热更新开发环境
 
 在根目录准备 .env，填写高德配置、管理员密码及 MariaDB 密码。启动
 

@@ -81,15 +81,16 @@ go -C admin-backend build -o /tmp/fieldmap-admin .
 
 ## 项目结构
 
-- `src.js`、`style.css` 主地图界面
-- `admin/` 独立管理前端
+- `src.js`、`app/`、`style.css` 主地图入口、功能模块、模板和样式
+- `admin/src.js`、`admin/app/` 管理端入口、账号管理和邀请码
+- `tests/` 前端逻辑测试
 - `backend/`、`admin-backend/` 独立 Go 服务入口
 - `server/` 共享数据库、认证和 API 实现
 - `identity/` 身份服务与账号迁移
 - `compose.*.yml` 部署与开发服务
 - `scripts/` 开发和数据库迁移脚本
 
-API 接口和配置见[后端说明](backend/README.md)。
+模块分工和验证命令见[开发指南](DEV.md)，API 接口和配置见[后端说明](backend/README.md)。
 
 
 ## 开源依赖与致谢
