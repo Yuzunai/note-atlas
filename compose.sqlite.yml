@@ -7,9 +7,3 @@ services:
     # 宿主机 data 目录须允许应用写入。
     volumes:
       - ./data:/app/data
-  admin-api:
-    environment:
-      DATABASE_DRIVER: sqlite
-      DATABASE_PATH: /app/data/fieldmap.sqlite
-    volumes:
-      - ./data:/app/data

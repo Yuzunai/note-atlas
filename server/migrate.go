@@ -13,12 +13,13 @@ import (
 
 // Parent rows first for inserts, last for deletes. migration_state is local to each database.
 var migrationTables = []struct{ name, columns string }{
-	{"users", "id,username,username_key,password_salt,password_hash,created_at,role,disabled,deleted_at,avatar_data"},
-	{"sessions", "token_hash,user_id,expires_at,created_at,deleted_at"},
-	{"admin_sessions", "token_hash,user_id,expires_at,created_at,deleted_at"},
 	{"user_maps", "user_id,annotations_json,updated_at,deleted_at,color_settings,color_updated_at"},
-	{"invite_codes", "code,created_by,created_at,expires_at,max_uses,used_count,revoked,deleted_at"},
 	{"broadcast_maps", "id,annotations_json,updated_at,updated_by,deleted_at"},
+}
+
+var identityTables = []struct{ name, columns string }{
+	{"users", "id,username,username_key,password_salt,password_hash,created_at,role,disabled,deleted_at,avatar_data"},
+	{"invite_codes", "code,created_by,created_at,expires_at,max_uses,used_count,revoked,deleted_at"},
 }
 
 func migrate(args []string) error {
@@ -276,8 +277,10 @@ func copyMigrationTable(src, dst *sql.Tx, table, columns string) error {
 			return fmt.Errorf("第 %d 行: %w", copied+1, err)
 		}
 		copied++
-		if values[len(values)-1] == int64(0) {
-			sourceActive++
+		for i, name := range names {
+			if name == "deleted_at" && values[i] == int64(0) {
+				sourceActive++
+			}
 		}
 	}
 	if err = rows.Err(); err != nil {

@@ -33,7 +33,7 @@ func TestMigrationPreservesDeletedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Rollback()
-	if err = copyMigrationTables(a, b); err != nil {
+	if err = copyMigrationTable(a, b, "invite_codes", identityTables[1].columns); err != nil {
 		t.Fatal(err)
 	}
 	var deleted int

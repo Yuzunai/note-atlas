@@ -27,6 +27,10 @@ docker compose up -d --build
 
 在 `.env` 中设置顶级 `admin` 账号的 `ADMIN_PASSWORD`。留空时服务会生成密码并保存到管理员密钥卷，首次生成时可从 fieldmap 服务日志获取。普通用户注册需要邀请码。
 
+## 身份服务与单点登录
+
+身份服务独立保存账号并签发 RS256 令牌。主应用和后台在同一主机名下共享会话。已有部署请先按[身份迁移说明](identity/README.md)导入账号。
+
 ## 数据存储
 
 | 模式 | 宿主机存储 |
@@ -64,7 +68,7 @@ npm run dev
 npm run admin:dev
 ```
 
-Vite 使用 5173 和 5174 端口，主 API 使用 3001 端口。另开终端运行 `npm run admin:api`，管理 API 使用 8082 端口。
+原生 API 启动前先运行 `go -C identity run .`。Vite 使用 5173 和 5174 端口，主 API 使用 3001 端口。另开终端运行 `npm run admin:api`，管理 API 使用 8082 端口。
 
 ## 构建
 
@@ -81,6 +85,7 @@ go -C admin-backend build -o /tmp/fieldmap-admin .
 - `admin/` 独立管理前端
 - `backend/`、`admin-backend/` 独立 Go 服务入口
 - `server/` 共享数据库、认证和 API 实现
+- `identity/` 身份服务与账号迁移
 - `compose.*.yml` 部署与开发服务
 - `scripts/` 开发和数据库迁移脚本
 

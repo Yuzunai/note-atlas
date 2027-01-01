@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -156,6 +155,10 @@ func healthCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleAPI(w http.ResponseWriter, r *http.Request) {
+	if !identityMode && (strings.HasPrefix(r.URL.Path, "/api/auth/") || r.URL.Path == "/api/avatar") {
+		identityProxy(w, r)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Path == "/api/amap-config" && r.Method == http.MethodGet {
 		if amapKey == "" {
@@ -528,33 +531,26 @@ func randomID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[0:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:16]), nil
 }
 func createSession(userID string) (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
+	var name, role string
+	if err := db.QueryRow("SELECT username,role FROM users WHERE id=? AND deleted_at=0", userID).Scan(&name, &role); err != nil {
 		return "", err
 	}
-	token := base64.RawURLEncoding.EncodeToString(b)
-	hash := sha256.Sum256([]byte(token))
-	now := time.Now()
-	_, err := db.Exec("UPDATE sessions SET deleted_at=expires_at WHERE deleted_at=0 AND expires_at <= ?", now.UnixMilli())
+	token, err := signSession(userID, name, role)
 	if err != nil {
 		return "", err
 	}
+	hash := sha256.Sum256([]byte(token))
+	now := time.Now()
 	_, err = db.Exec("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", hex.EncodeToString(hash[:]), userID, now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
 	return token, err
 }
-
 func createAdminSession(userID any) (string, error) {
-	bytes := make([]byte, 32)
-	if _, err := rand.Read(bytes); err != nil {
-		return "", err
-	}
-	token := base64.RawURLEncoding.EncodeToString(bytes)
-	hash := sha256.Sum256([]byte(token))
-	now := time.Now()
-	_, err := db.Exec("UPDATE admin_sessions SET deleted_at=expires_at WHERE deleted_at=0 AND expires_at<=?", now.UnixMilli())
+	token, err := signSession("admin", "admin", "superadmin")
 	if err != nil {
 		return "", err
 	}
+	hash := sha256.Sum256([]byte(token))
+	now := time.Now()
 	_, err = db.Exec("INSERT INTO admin_sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", hex.EncodeToString(hash[:]), userID, now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
 	return token, err
 }
@@ -575,6 +571,9 @@ func authenticatedUser(r *http.Request) (user, *apiError) {
 	token, ok := requestSessionToken(r)
 	if !ok {
 		return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+	}
+	if !identityMode {
+		return remoteIdentity(token)
 	}
 	hash := sha256.Sum256([]byte(token))
 	tokenHash := hex.EncodeToString(hash[:])

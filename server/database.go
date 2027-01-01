@@ -122,7 +122,7 @@ func initializeSQLiteSchema(database *sql.DB) error {
 		expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
 	);
 	CREATE TABLE IF NOT EXISTS user_maps (
-		user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		user_id TEXT PRIMARY KEY,
 		annotations_json TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL
 	);
 	CREATE TABLE IF NOT EXISTS invite_codes (
@@ -163,7 +163,7 @@ func initializeSQLiteSchema(database *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return detachSQLiteMaps(database)
 }
 
 func ensureSQLiteColumn(database *sql.DB, table, column, definition string) error {
@@ -214,8 +214,7 @@ func initializeMariaDBSchema(database *sql.DB) error {
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 		`CREATE TABLE IF NOT EXISTS user_maps (
 			user_id VARCHAR(64) PRIMARY KEY, annotations_json LONGTEXT NOT NULL,
-			updated_at BIGINT NOT NULL,
-			CONSTRAINT user_maps_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+			updated_at BIGINT NOT NULL
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS invite_codes (
 			code VARCHAR(128) PRIMARY KEY, created_by VARCHAR(64) NOT NULL,
@@ -251,6 +250,14 @@ func initializeMariaDBSchema(database *sql.DB) error {
 		return err
 	}
 	if err := ensureMariaDBColumn(database, "user_maps", "color_updated_at", "BIGINT NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	var count int
+	if err := database.QueryRow("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='user_maps' AND CONSTRAINT_NAME='user_maps_user_fk'").Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		_, err := database.Exec("ALTER TABLE user_maps DROP FOREIGN KEY user_maps_user_fk")
 		return err
 	}
 	return nil

@@ -29,23 +29,7 @@ services:
       DB_NAME: ${DB_NAME:-fieldmap}
       DB_USER: ${DB_USER:-fieldmap_app}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
-      SQLITE_IMPORT_PATH: /app/import/fieldmap.sqlite
-      SQLITE_LEGACY_PATH: /app/legacy-sqlite/fieldmap.sqlite
-    # 只读挂载 SQLite 文件供首次迁移使用。
-    volumes:
-      - ./data:/app/import:ro
-      - ./data/legacy-sqlite:/app/legacy-sqlite:ro
     # 数据库健康后再启动应用。
     depends_on:
       mariadb:
         condition: service_healthy
-
-  # 管理 API 使用同一数据库，启动前等待主服务完成初始化。
-  admin-api:
-    environment:
-      DATABASE_DRIVER: mariadb
-      DB_HOST: mariadb
-      DB_PORT: 3306
-      DB_NAME: ${DB_NAME:-fieldmap}
-      DB_USER: ${DB_USER:-fieldmap_app}
-      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}

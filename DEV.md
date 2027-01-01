@@ -20,3 +20,5 @@ docker compose -f compose.dev.yml down
 默认保留开发数据目录和密码卷。生产环境继续使用原有 Compose 命令。
 
 局域网设备可通过开发机的局域网 IP 访问主应用 `http://<IP>:3000` 和管理后台 `http://<IP>:5174`。如无法连接，请检查开发机防火墙和网络隔离设置。API 端口仅绑定本机。
+
+身份服务运行在容器内部 3003，账号和签名密钥保存在独立的 dev-identity 卷。已有账号迁移见 [身份服务说明](identity/README.md)。

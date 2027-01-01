@@ -1,12 +1,36 @@
 # 生产环境公共服务，数据库配置由入口文件合并。
 services:
+  # 身份服务独占账号数据库和 RSA 私钥。
+  identity:
+    build:
+      context: .
+      dockerfile: identity/Dockerfile
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PORT: 8083
+      DATABASE_DRIVER: sqlite
+      DATABASE_PATH: /identity/identity.sqlite
+      IDENTITY_KEY_FILE: /identity/signing.pem
+      ADMIN_PASSWORD_FILE: /identity/admin-password
+    volumes:
+      - identity-data:/identity
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
   # Go API 与主地图静态页面。
   fieldmap:
     build: .
-    env_file:
-      - .env
     environment:
+      AMAP_KEY: ${AMAP_KEY:-}
+      AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
       PORT: 8080
+      IDENTITY_URL: http://identity:8083
+    depends_on:
+      identity:
+        condition: service_healthy
     # 宿主机 8000 映射到应用 HTTP 端口。
     ports:
       - "8000:8080"
@@ -22,13 +46,9 @@ services:
     build:
       context: .
       dockerfile: admin-backend/Dockerfile
-    env_file:
-      - .env
     environment:
       PORT: 8082
-      ADMIN_PASSWORD_FILE: /app/secrets/admin-password
-    volumes:
-      - fieldmap-admin-secret:/app/secrets
+      IDENTITY_URL: http://identity:8083
     depends_on:
       fieldmap:
         condition: service_healthy
@@ -44,5 +64,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  # 管理员密码持久卷。
-  fieldmap-admin-secret:
+  # 身份数据库及签名私钥专用卷。
+  identity-data:

@@ -1,6 +1,8 @@
 package fieldmap
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -9,6 +11,14 @@ import (
 )
 
 func TestChangePasswordRevokesSessions(t *testing.T) {
+	previousMode, previousKey := identityMode, signingKey
+	identityMode = true
+	var keyErr error
+	signingKey, keyErr = rsa.GenerateKey(rand.Reader, 2048)
+	if keyErr != nil {
+		t.Fatal(keyErr)
+	}
+	defer func() { identityMode, signingKey = previousMode, previousKey }()
 	database, err := migrationSQLite(filepath.Join(t.TempDir(), "test.sqlite"))
 	if err != nil {
 		t.Fatal(err)

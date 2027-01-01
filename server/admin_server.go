@@ -8,19 +8,11 @@ import (
 
 func RunAdmin() {
 	configDir = loadDotEnv()
-	adminPassword = loadAdminPassword()
-	if err := openDatabase(); err != nil {
-		log.Fatal(err)
-	}
-	defer db.Close()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthCheck)
-	mux.HandleFunc("/api/admin/", handleAdminServer)
-	mux.HandleFunc("/api/admin", handleAdminServer)
-	port := envOr("PORT", "8082")
-	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
-	log.Printf("FieldMap admin backend listening on %s", port)
-	log.Fatal(server.ListenAndServe())
+	mux.HandleFunc("/api/admin", identityProxy)
+	mux.HandleFunc("/api/admin/", identityProxy)
+	log.Fatal((&http.Server{Addr: ":" + envOr("PORT", "8082"), Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe())
 }
 
 func handleAdminServer(w http.ResponseWriter, r *http.Request) {

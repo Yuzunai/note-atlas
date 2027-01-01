@@ -1,13 +1,41 @@
 # 独立的热更新开发环境，使用单独的网络和数据库目录。
 name: fieldmap-dev
 services:
+  # 独立身份数据库与签名私钥仅挂载给身份服务。
+  identity:
+    image: golang:1.27-alpine
+    working_dir: /workspace/identity
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PORT: "3003"
+      DATABASE_DRIVER: sqlite
+      DATABASE_PATH: /identity/identity.sqlite
+      IDENTITY_KEY_FILE: /identity/signing.pem
+      ADMIN_PASSWORD_FILE: /identity/admin-password
+    volumes:
+      - .:/workspace
+      - dev-identity:/identity
+      - dev-go-mod:/go/pkg/mod
+      - dev-go-cache:/root/.cache/go-build
+    command: ["sh", "/workspace/scripts/dev-api.sh"]
+    ports:
+      - "127.0.0.1:3003:3003"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3003/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
   # 监听 Go 源码变化并重新编译 API。
   api:
     image: golang:1.27-alpine
     working_dir: /workspace/backend
-    env_file: .env
     environment:
+      AMAP_KEY: ${AMAP_KEY:-}
+      AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
+      DB_USER: ${DB_USER:-fieldmap_app}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
       PORT: "3001"
+      IDENTITY_URL: http://identity:3003
       DATABASE_DRIVER: mariadb
       DB_HOST: mariadb
       DB_PORT: "3306"
@@ -27,23 +55,23 @@ services:
     depends_on:
       mariadb:
         condition: service_healthy
+      identity:
+        condition: service_healthy
   # 管理 API 单独编译运行，共用开发数据库。
   admin-api:
     image: golang:1.27-alpine
     working_dir: /workspace/admin-backend
-    env_file: .env
     environment:
       PORT: "3002"
+      IDENTITY_URL: http://identity:3003
       DATABASE_DRIVER: mariadb
       DB_HOST: mariadb
       DB_PORT: "3306"
       DB_NAME: fieldmap_dev
-      ADMIN_PASSWORD_FILE: /secrets/admin-password
     volumes:
       - .:/workspace
       - dev-go-mod:/go/pkg/mod
       - dev-go-cache:/root/.cache/go-build
-      - dev-secrets:/secrets
     command: ["sh", "/workspace/scripts/dev-api.sh"]
     ports:
       - "127.0.0.1:3002:3002"
@@ -98,7 +126,7 @@ services:
       retries: 30
 volumes:
   # 管理员密码、Go 缓存和前端依赖使用独立持久卷。
-  dev-secrets:
+  dev-identity:
   dev-go-mod:
   dev-go-cache:
   dev-web-mod:

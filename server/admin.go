@@ -142,69 +142,68 @@ func adminLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		sessionUserID = current.ID
 	}
-	token, err := createAdminSession(sessionUserID)
+	var token string
+	var err error
+	if sessionUserID != nil {
+		token, err = createSession(current.ID)
+	} else {
+		token, err = createAdminSession(nil)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录失败，请稍后重试"})
 		return
 	}
-	setNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin", token)
+	setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, authResponse{User: current})
 }
 
 func refreshAdminSession(w http.ResponseWriter, r *http.Request) {
-	current, authErr := authenticatedAdmin(r)
-	if authErr != nil {
-		clearNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin")
-		writeError(w, authErr)
-		return
-	}
-	cookie, err := r.Cookie(adminSessionCookieName)
+	current, err := authenticatedAdmin(r)
 	if err != nil {
-		clearNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin")
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "后台登录已失效，请重新登录"})
+		writeError(w, err)
 		return
 	}
-	hash := sha256.Sum256([]byte(cookie.Value))
-	_, err = db.Exec("UPDATE admin_sessions SET expires_at=? WHERE token_hash=? AND deleted_at=0", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "后台登录状态刷新失败，请稍后重试"})
+	token, _ := requestSessionToken(r)
+	hash := sha256.Sum256([]byte(token))
+	table := "sessions"
+	if current.Role == "superadmin" {
+		table = "admin_sessions"
+	}
+	if _, e := db.Exec("UPDATE "+table+" SET expires_at=? WHERE token_hash=? AND deleted_at=0", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:])); e != nil {
+		writeJSON(w, 500, map[string]string{"error": "刷新失败"})
 		return
 	}
-	setNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin", cookie.Value)
-	writeJSON(w, http.StatusOK, authResponse{User: current})
+	setSessionCookie(w, r, token)
+	writeJSON(w, 200, authResponse{User: current})
 }
-
 func logoutAdmin(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(adminSessionCookieName); err == nil && len(cookie.Value) >= 40 {
-		hash := sha256.Sum256([]byte(cookie.Value))
-		_, _ = db.Exec("UPDATE admin_sessions SET deleted_at=1 WHERE token_hash=?", hex.EncodeToString(hash[:]))
+	if token, ok := requestSessionToken(r); ok {
+		hash := sha256.Sum256([]byte(token))
+		for _, table := range []string{"sessions", "admin_sessions"} {
+			_, _ = db.Exec("UPDATE "+table+" SET deleted_at=1 WHERE token_hash=?", hex.EncodeToString(hash[:]))
+		}
 	}
-	clearNamedSessionCookie(w, r, adminSessionCookieName, "/api/admin")
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	clearSessionCookie(w, r)
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
-
 func authenticatedAdmin(r *http.Request) (user, *apiError) {
-	cookie, err := r.Cookie(adminSessionCookieName)
-	if err != nil || len(cookie.Value) < 40 {
+	if current, err := authenticatedUser(r); err == nil {
+		if current.Role != "admin" {
+			return user{}, &apiError{http.StatusForbidden, "需要管理员权限"}
+		}
+		return current, nil
+	}
+	token, ok := requestSessionToken(r)
+	if !ok {
 		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
 	}
-	hash := sha256.Sum256([]byte(cookie.Value))
-	var userID sql.NullString
+	hash := sha256.Sum256([]byte(token))
 	var expires int64
-	err = db.QueryRow("SELECT user_id,expires_at FROM admin_sessions WHERE deleted_at=0 AND token_hash=?", hex.EncodeToString(hash[:])).Scan(&userID, &expires)
+	err := db.QueryRow("SELECT expires_at FROM admin_sessions WHERE token_hash=? AND user_id IS NULL AND deleted_at=0", hex.EncodeToString(hash[:])).Scan(&expires)
 	if err != nil || expires <= time.Now().UnixMilli() {
 		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
 	}
-	if !userID.Valid {
-		return user{ID: "admin", Username: "admin", Role: "superadmin"}, nil
-	}
-	var current user
-	var disabled int
-	err = db.QueryRow("SELECT id,username,role,disabled FROM users WHERE deleted_at=0 AND id=?", userID.String).Scan(&current.ID, &current.Username, &current.Role, &disabled)
-	if err != nil || disabled != 0 || current.Role != "admin" {
-		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
-	}
-	return current, nil
+	return user{ID: "admin", Username: "admin", Role: "superadmin"}, nil
 }
 
 func handleAdminAPI(w http.ResponseWriter, r *http.Request, current user) {

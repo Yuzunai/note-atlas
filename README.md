@@ -27,6 +27,10 @@ Open the main application at http://localhost:8000 and the admin interface at ht
 
 Set `ADMIN_PASSWORD` in `.env` for the top-level `admin` account. When left empty, the server generates a password and persists it in the admin secret volume. Retrieve it from the fieldmap service logs on first creation. Regular registration requires an invitation code.
 
+## Identity and single sign-on
+
+The identity service owns accounts and issues RS256 tokens. Both applications share a session on the same hostname. For existing installations, follow the [identity migration guide](identity/README.md) before starting the upgraded services.
+
 ## Storage
 
 | Mode | Host storage |
@@ -64,7 +68,7 @@ npm run dev
 npm run admin:dev
 ```
 
-The Vite servers use ports 5173 and 5174. The main API listens on 3001. Start the admin API separately with `npm run admin:api` on port 8082.
+Start identity with `go -C identity run .` before running native APIs. The Vite servers use ports 5173 and 5174. The main API listens on 3001. Start the admin API separately with `npm run admin:api` on port 8082.
 
 ## Build
 
@@ -81,6 +85,7 @@ go -C admin-backend build -o /tmp/fieldmap-admin .
 - `admin/` — independent admin frontend
 - `backend/` and `admin-backend/` — independent Go service entry points
 - `server/` — shared database, authentication and API implementation
+- `identity/` — identity service and account migration
 - `compose.*.yml` — deployment and development services
 - `scripts/` — development and database migration scripts
 
