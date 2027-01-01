@@ -72,6 +72,13 @@ Linux 原生部署时，构建主应用和 Go 后端，设置 `STATIC_DIR` 指�
 3. 使用 Conventional Commits 创建本地提交，格式为 `type(scope): 描述`，scope 可省略。描述使用简洁中文。常用类型为 `feat`、`fix`、`docs`、`refactor`、`test`、`build`、`ci`、`chore`、`perf`、`style`。破坏性变更使用 `!` 或 `BREAKING CHANGE:` 提交尾注说明。示例 `git commit -m "fix(map): 修复移动端抽屉收起"`。运行 `git status --short` 和 `git log -1 --oneline` 核对结果。禁止自动推送。
 4. 向用户说明实际改动、构建或部署情况、尚未验证的部分和提交短哈希。若提交受阻，说明原因及剩余改动。
 
+## 查看修改与开发过程
+
+- 用 `git diff` 查看未暂存修改，用 `git diff --cached` 查看暂存修改。
+- 用 `git log --oneline` 查看提交列表，用 `git show <提交哈希>` 查看逐行差异，用 `git show --stat <提交哈希>` 查看涉及文件和修改量。
+- 交付时报告提交短哈希，方便用户在 GitHub 或本地查看最终差异。同一任务合并提交后，历史只保留该提交相对父提交的净变化。
+- 用户需要逐步查看开发过程时，可按有意义的阶段创建本地临时提交。任务完成后，按用户要求保留这些提交或合并，并验证合并前后文件内容一致。未经授权不改写已发布历史。
+
 ## 使用示例
 
 用户请求「登录时隐藏邀请码，注册时再显示。」
