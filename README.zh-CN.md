@@ -25,7 +25,7 @@ docker compose up -d --build
 
 主应用位于 http://localhost:8000 ，管理后台位于 http://localhost:8001 。通过 `docker compose ps` 查看状态，API 健康检查地址为 http://localhost:8000/healthz 。
 
-在 `.env` 中设置顶级 `admin` 账号的 `ADMIN_PASSWORD`。留空时服务会生成密码并保存到管理员密钥卷，首次生成时可从 fieldmap 服务日志获取。普通用户注册需要邀请码。
+在 `.env` 中设置顶级 `admin` 账号的 `ADMIN_PASSWORD`。留空时服务会生成密码并保存到身份服务卷，首次生成时可从 identity 服务日志获取。普通用户注册需要邀请码。
 
 ## 身份服务与单点登录
 
@@ -35,9 +35,11 @@ docker compose up -d --build
 
 | 模式 | 宿主机存储 |
 | --- | --- |
-| SQLite | `./data/fieldmap.sqlite` |
-| MariaDB | `./data/${DB_NAME:-fieldmap}` |
-| Docker 开发环境 | `./data/fieldmap_dev` |
+| SQLite | `./data/note-atlas.sqlite` |
+| MariaDB | `./data/${DB_NAME:-note_atlas}` |
+| Docker 开发环境 | `./data/note_atlas_dev` |
+
+已有部署请先查看[旧名称升级说明](backend/README.md#从旧名称升级)，再重建服务。
 
 不要将数据库文件、密码和备份提交到 Git。切换数据库前请备份并停止写入。修改驱动不会同步已有数据。迁移脚本和覆盖选项见[数据库迁移说明](backend/README.md#双向迁移与切库)。使用新的目录挂载前，旧命名数据库卷需要先迁移。
 
@@ -75,8 +77,8 @@ npm run admin:dev
 ```bash
 npm run build
 npm run admin:build
-go -C backend build -o /tmp/fieldmap .
-go -C admin-backend build -o /tmp/fieldmap-admin .
+go -C backend build -o /tmp/note-atlas .
+go -C admin-backend build -o /tmp/note-atlas-admin .
 ```
 
 ## 项目结构

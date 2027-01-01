@@ -1,5 +1,5 @@
 ---
-name: fieldmap-development
+name: note-atlas-development
 description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调整配置或文档、迁移数据和部署服务时使用。涵盖高德地图主应用、独立管理端、Go API、SQLite、MariaDB 和 Docker Compose，以及本地提交和任务结束后的历史整理。"
 ---
 
@@ -47,8 +47,8 @@ description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调�
 - 移动端优先，兼顾桌面端。沿用中文界面和现有交互，注意 700px 断点、底部抽屉、绘制工具条和弹窗的遮挡关系。
 - 地点、区域和楼栋分别使用 `point`、`area`、`building`。内部 `latlng` 按纬度、经度存储，高德和 GeoJSON 按经度、纬度传参。保留 `coordSystem`、标注 ID、更新时间、颜色和备注，避免重复转换 GCJ02 坐标。
 - 访客可以浏览地图和公开广播。创建、拖动、修改、删除、导入和调色需要登录。退出或会话过期时清理编辑状态，避免把个人数据写入访客缓存。公开接口 `GET /api/public-map` 只返回广播数据。
-- 主应用使用 `/api/auth/*` 和 `fieldmap_session`，个人同步走 `/api/sync`。注册需要邀请码。虚拟顶级账号 `admin` 仅能登录后台，禁止注册或写入用户表。普通账号获授管理员角色后仍可使用主应用。
-- 后台使用 `/api/admin/auth/*` 和限定在 `/api/admin` 的 `fieldmap_admin_session`。两端独立刷新和退出。Go 接口必须校验会话、禁用状态和所需权限。
+- 主应用使用 `/api/auth/*` 和 `note_atlas_session`，个人同步走 `/api/sync`。注册需要邀请码。虚拟顶级账号 `admin` 仅能登录后台，禁止注册或写入用户表。普通账号获授管理员角色后仍可使用主应用。
+- 后台使用 `/api/admin/auth/*`，同一主机名下两端共用 `note_atlas_session`，退出任一端会撤销会话。Go 接口必须校验会话、禁用状态和所需权限。
 - 修改 Go 文件后用 `gofmt` 格式化相关文件。数据库变更兼顾 SQLite、MariaDB 和已有库升级，迁移应可重复启动。接口或环境变量变更同步维护对应 README 和示例配置。
 - 新增模块或静态资源时检查对应 Dockerfile 的 `COPY` 清单。密钥、密码、Cookie、数据库文件和构建产物不得提交。日志可能包含自动生成的管理员密码，分享前先脱敏。
 
@@ -62,16 +62,16 @@ description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调�
 | --- | --- |
 | 主应用开发 | 用 `npm ci` 安装依赖。在两个终端分别运行 `npm run api` 和 `npm run dev`。Vite 将 `/api` 和 `/_AMapService` 代理到 3001。 |
 | 管理端开发 | 运行 `npm --prefix admin ci` 和 `npm run admin:dev`。开发端口为 5174，默认代理到 8082，使用 `npm run admin:api` 启动管理 API。 |
-| 构建 | 主应用使用 `npm run build`，管理端使用 `npm run admin:build`，主后端使用 `go -C backend build -o /tmp/fieldmap .`，管理后端使用 `go -C admin-backend build -o /tmp/fieldmap-admin .`。 |
+| 构建 | 主应用使用 `npm run build`，管理端使用 `npm run admin:build`，主后端使用 `go -C backend build -o /tmp/note-atlas .`，管理后端使用 `go -C admin-backend build -o /tmp/note-atlas-admin .`。 |
 
 ## Linux 与 Docker 部署
 
 按任务范围选择部署方式。仅修改文档或技能文件时无需重启服务。
 
-1. 配置根目录 `.env` 中的 `AMAP_KEY`、`AMAP_SECURITY_CODE`。Compose 合并 `compose.base.yml` 与选定数据库配置。`DATABASE_DRIVER=sqlite` 读写 `./data/fieldmap.sqlite`，不启动 MariaDB。`DATABASE_DRIVER=mariadb` 需要 `MARIADB_ROOT_PASSWORD` 和 `DB_PASSWORD`，应用使用非 root 的 `DB_USER`。切换前备份数据，切换后运行 `docker compose up -d --remove-orphans` 移除旧服务容器。两库不会自动同步。留空 `ADMIN_PASSWORD` 时，Go 服务生成密码并保存在持久卷中。
-2. 首次部署执行 `docker compose up -d --build`。仅更新主应用或 Go 时执行 `docker compose up -d --build fieldmap`，仅更新管理端时执行 `docker compose up -d --build --no-deps admin`。
+1. 配置根目录 `.env` 中的 `AMAP_KEY`、`AMAP_SECURITY_CODE`。Compose 合并 `compose.base.yml` 与选定数据库配置。`DATABASE_DRIVER=sqlite` 读写 `./data/note-atlas.sqlite`，不启动 MariaDB。`DATABASE_DRIVER=mariadb` 需要 `MARIADB_ROOT_PASSWORD` 和 `DB_PASSWORD`，应用使用非 root 的 `DB_USER`。切换前备份数据，切换后运行 `docker compose up -d --remove-orphans` 移除旧服务容器。两库不会自动同步。留空 `ADMIN_PASSWORD` 时，身份服务生成密码并保存在持久卷中。
+2. 首次部署执行 `docker compose up -d --build`。仅更新主应用或 Go 时执行 `docker compose up -d --build note-atlas`，仅更新管理端时执行 `docker compose up -d --build --no-deps admin`。
 3. 使用 `docker compose ps` 查看服务状态。主应用在 `http://localhost:8000/`，健康检查路径为 `/healthz`，管理端在 `http://localhost:8001/`。MariaDB 仅在容器网络内提供服务。
-4. 需要带数据切库时，先按 `backend/README.md` 的“双向迁移与切库”操作，再改驱动。使用 `scripts/migrate-db.sh to-sqlite` 或 `to-mariadb`，先加 `--dry-run` 统计源库，备份并停写后迁移。`--replace` 会整体覆盖已有业务数据，仅在用户授权覆盖时使用。维护新表或字段时同步更新 `server/migrate.go`。MariaDB 数据绑定到 `./data/${DB_NAME:-fieldmap}`，保留 `fieldmap-admin-secret` 卷。
+4. 需要带数据切库时，先按 `backend/README.md` 的“双向迁移与切库”操作，再改驱动。使用 `scripts/migrate-db.sh to-sqlite` 或 `to-mariadb`，先加 `--dry-run` 统计源库，备份并停写后迁移。`--replace` 会整体覆盖已有业务数据，仅在用户授权覆盖时使用。维护新表或字段时同步更新 `server/migrate.go`。MariaDB 数据绑定到 `./data/${DB_NAME:-note_atlas}`，保留 `identity-data` 卷。
 
 Linux 原生部署时，构建主应用和 Go 后端，设置 `STATIC_DIR` 指向主应用 `dist/` 的绝对路径，在配置目录启动 Go 二进制。需要管理端时，独立构建并用 Nginx 托管 `admin/dist/`，将代理上游改为实际 Go 地址，例如 `127.0.0.1:8080`。
 
@@ -97,4 +97,4 @@ Linux 原生部署时，构建主应用和 Go 后端，设置 `STATIC_DIR` 指�
 
 用户请求「登录时隐藏邀请码，注册时再显示。」
 
-检查主应用的表单模式切换和标签样式，保留后端注册校验。若需更新运行中的应用，只重建 `fieldmap`。完成后提交相关文件并报告提交号。
+检查主应用的表单模式切换和标签样式，保留后端注册校验。若需更新运行中的应用，只重建 `note-atlas`。完成后提交相关文件并报告提交号。

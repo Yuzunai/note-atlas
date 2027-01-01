@@ -14,11 +14,13 @@ Docker Compose 自动启动 `identity`，内部端口为 8083，开发环境为 
 
 SQLite 来源，在项目根目录执行
 
+将下方的源路径替换为实际文件名，旧库可能为 `/legacy/fieldmap.sqlite`。
+
 ```bash
 docker compose build identity
 docker compose run --rm --no-deps \
   -v "$PWD/data:/legacy" -e DATABASE_DRIVER=sqlite \
-  -e DATABASE_PATH=/legacy/fieldmap.sqlite \
+  -e DATABASE_PATH=/legacy/note-atlas.sqlite \
   identity import-identity /identity/identity.sqlite
 ```
 

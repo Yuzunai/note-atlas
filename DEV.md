@@ -42,13 +42,15 @@ docker compose -f compose.dev.yml logs -f api admin-api web admin
 
 前端由 Vite 热更新，Go 文件变化时自动编译并重启 API。编译失败时保留上一次成功运行的版本，查看 api 日志。修改依赖后重启对应服务以重新安装或编译。修改 .env 后运行上述 up 命令以重新创建受影响的容器。
 
-开发环境使用独立数据库目录 `./data/fieldmap_dev` 和密码卷，初次启动为空库。旧开发环境升级时需停止 MariaDB，备份并迁移原 `dev-db` 卷；原数据库名若为 `fieldmap`，需先导出并导入到 `fieldmap_dev`。停止使用
+开发环境默认使用 `./data/note_atlas_dev` 和独立身份卷。沿用旧开发环境时，先停止旧项目并备份数据库和身份卷，在 `.env` 中设置 `DEV_DB_NAME=fieldmap_dev`、`DEV_IDENTITY_VOLUME=fieldmap-dev_dev-identity`，保留原数据库账号和密码。若使用自定义项目名，请填写实际身份卷名。仍使用旧 `dev-db` 卷时，先将数据迁移到对应目录。
+
+停止使用
 
 ```bash
 docker compose -f compose.dev.yml down
 ```
 
-默认保留开发数据目录和密码卷。生产环境继续使用原有 Compose 命令。
+默认保留开发数据目录和身份卷。生产环境继续使用原有 Compose 命令。
 
 局域网设备可通过开发机的局域网 IP 访问主应用 `http://<IP>:3000` 和管理后台 `http://<IP>:5174`。如无法连接，请检查开发机防火墙和网络隔离设置。API 端口仅绑定本机。
 

@@ -5,11 +5,11 @@ description: "当用户需要【具体场景】时，使用【输入材料】完
 
 <!--
 复制到项目的 .agents/skills/技能名/SKILL.md 后，将 name 改为目录名。
-技能名用小写英文字母、数字和单连字符，例如 fieldmap-count-annotations。
+技能名用小写英文字母、数字和单连字符，例如 note-atlas-count-annotations。
 替换所有【占位符】及其括号，删除不适用的章节和本注释。
 
 送单地图示例
-name: fieldmap-count-annotations
+name: note-atlas-count-annotations
 description: "当用户要求统计送单地图导出的 GeoJSON 时，按地点、区域和楼栋汇总数量，并列出无法分类的标注。"
 分类时读取 properties.kind，区域和楼栋都使用 Polygon，不能只看几何类型。
 用户请求「帮我统计这份 GeoJSON 里有多少个地点、区域和楼栋。」

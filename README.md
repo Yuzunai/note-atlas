@@ -25,7 +25,7 @@ Set `AMAP_KEY` and `AMAP_SECURITY_CODE` to your AMap Web JS API credentials. The
 
 Open the main application at http://localhost:8000 and the admin interface at http://localhost:8001. Check service status with `docker compose ps` and API health at http://localhost:8000/healthz.
 
-Set `ADMIN_PASSWORD` in `.env` for the top-level `admin` account. When left empty, the server generates a password and persists it in the admin secret volume. Retrieve it from the fieldmap service logs on first creation. Regular registration requires an invitation code.
+Set `ADMIN_PASSWORD` in `.env` for the top-level `admin` account. When left empty, the server generates a password and persists it in the identity volume. Retrieve it from the identity service logs on first creation. Regular registration requires an invitation code.
 
 ## Identity and single sign-on
 
@@ -35,9 +35,11 @@ The identity service owns accounts and issues RS256 tokens. Both applications sh
 
 | Mode | Host storage |
 | --- | --- |
-| SQLite | `./data/fieldmap.sqlite` |
-| MariaDB | `./data/${DB_NAME:-fieldmap}` |
-| Docker development | `./data/fieldmap_dev` |
+| SQLite | `./data/note-atlas.sqlite` |
+| MariaDB | `./data/${DB_NAME:-note_atlas}` |
+| Docker development | `./data/note_atlas_dev` |
+
+For existing deployments, see [upgrading from the old names](backend/README.md#从旧名称升级) before rebuilding.
 
 Keep database files, passwords and backups out of Git. Back up data and stop writes before switching databases. Changing the driver does not synchronize existing data. See [database migration](backend/README.md#双向迁移与切库) for the migration script and overwrite options. Older named database volumes must be migrated before using the new bind mounts.
 
@@ -75,8 +77,8 @@ Start identity with `go -C identity run .` before running native APIs. The Vite 
 ```bash
 npm run build
 npm run admin:build
-go -C backend build -o /tmp/fieldmap .
-go -C admin-backend build -o /tmp/fieldmap-admin .
+go -C backend build -o /tmp/note-atlas .
+go -C admin-backend build -o /tmp/note-atlas-admin .
 ```
 
 ## Project layout
