@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY index.html src.js dialogs.js style.css ./
+COPY app/ ./app/
 COPY public/ ./public/
 RUN npm run build
 

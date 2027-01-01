@@ -1,0 +1,235 @@
+import { $ } from './dom.js';
+import { map, AMap, convertGps } from './amap.js';
+import { notify } from '../dialogs.js';
+
+async function convertLocationGps(latlng, isCurrent) {
+  try {
+    return await convertGps(latlng);
+  } catch (error) {
+    await new Promise(resolve => setTimeout(resolve, 700));
+    if (!isCurrent()) throw error;
+    return convertGps(latlng);
+  }
+}
+
+export function initLocation(drawer, attachLocationAvatar) {
+  let locationWatch = null,
+    locationMarker = null,
+    locationNode = null,
+    lastUserLocation = null;
+  let locationRequest = 0,
+    locationWatchGeneration = 0,
+    userHeading = null,
+    orientationListening = false;
+
+  function updateLocationHeading(heading) {
+    if (!Number.isFinite(heading)) return;
+    userHeading = (heading + 360) % 360;
+    if (locationNode) {
+      locationNode.style.setProperty('--heading', `${userHeading}deg`);
+      locationNode.classList.add('has-heading');
+    }
+  }
+
+  function onLocationOrientation(event) {
+    if (Number.isFinite(event.webkitCompassHeading)) updateLocationHeading(event.webkitCompassHeading);
+    else if (event.absolute && Number.isFinite(event.alpha)) updateLocationHeading(360 - event.alpha);
+  }
+
+  function enableLocationOrientation() {
+    if (orientationListening) return;
+    const listen = () => {
+      if (orientationListening) return;
+      window.addEventListener('deviceorientationabsolute', onLocationOrientation);
+      window.addEventListener('deviceorientation', onLocationOrientation);
+      orientationListening = true;
+    };
+    if (
+      typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function'
+    ) {
+      DeviceOrientationEvent.requestPermission()
+        .then(permission => {
+          if (permission === 'granted') listen();
+        })
+        .catch(() => {});
+    } else {
+      listen();
+    }
+  }
+
+  function centerOnUserRadius(point) {
+    const [lng, lat] = point;
+    const angularRadius = 2500 / 6378137;
+    const latitude = (lat * Math.PI) / 180;
+    const latitudeDelta = (angularRadius * 180) / Math.PI;
+    const longitudeDelta = ((angularRadius / Math.max(Math.cos(latitude), 0.01)) * 180) / Math.PI;
+    const bounds = new AMap.Bounds(
+      new AMap.LngLat(lng - longitudeDelta, lat - latitudeDelta),
+      new AMap.LngLat(lng + longitudeDelta, lat + latitudeDelta)
+    );
+    // 将半径 2.5 公里的范围完整放入当前地图视口。
+    map.setBounds(bounds, true, [0, 0, 0, 0]);
+    map.setCenter(point, true);
+  }
+
+  function showUserLocation(point, heading) {
+    if (Number.isFinite(heading)) updateLocationHeading(heading);
+    if (!locationMarker) {
+      locationNode = document.createElement('div');
+      locationNode.className = 'user-location';
+      locationNode.innerHTML = '<span class="user-heading"></span><span class="user-dot"></span>';
+      attachLocationAvatar(locationNode);
+      if (userHeading !== null) updateLocationHeading(userHeading);
+      locationMarker = new AMap.Marker({
+        position: point,
+        content: locationNode,
+        anchor: 'center',
+        zIndex: 200,
+      });
+      map.add(locationMarker);
+    } else {
+      locationMarker.setPosition(point);
+    }
+  }
+
+  function focusUserFromLocateButton(point) {
+    if (innerWidth > 700) {
+      map.setZoomAndCenter(17, point);
+      return;
+    }
+    map.setZoomAndCenter(17, point, true);
+    const mapRect = map.getContainer().getBoundingClientRect();
+    const drawerRect = drawer.getBoundingClientRect();
+    const visibleHeight = Math.max(0, Math.min(mapRect.height, drawerRect.top - mapRect.top));
+    if (!visibleHeight) return;
+    const target = map.lngLatToContainer(point);
+    const center = map.lngLatToContainer(map.getCenter());
+    // 抽屉覆盖地图底部，按可见部分的高度计算目标像素。
+    const desiredX = mapRect.width / 2,
+      desiredY = visibleHeight / 2;
+    const adjustedCenter = map.containerToLngLat(
+      new AMap.Pixel(center.getX() + target.getX() - desiredX, center.getY() + target.getY() - desiredY)
+    );
+    map.setCenter(adjustedCenter, true);
+  }
+
+  $('#locate').onclick = () => {
+    initialCenterPending = false;
+    if (!map || !AMap) {
+      notify('地图尚未加载');
+      return;
+    }
+    if (!navigator.geolocation) {
+      notify('当前浏览器不支持定位');
+      return;
+    }
+    if (!window.isSecureContext) {
+      notify('定位需要 HTTPS 或 localhost');
+      return;
+    }
+    enableLocationOrientation();
+    if (locationWatch !== null) {
+      if (lastUserLocation) focusUserFromLocateButton(lastUserLocation);
+      return;
+    }
+    locationRequest++;
+    // 同一监听串行转换坐标，停止后的旧回调不能更新地图或再次提示。
+    const generation = ++locationWatchGeneration;
+    const isCurrent = () => generation === locationWatchGeneration;
+    let centerNext = true,
+      converting = false;
+    const stopWithNotice = message => {
+      if (!isCurrent()) return;
+      locationWatchGeneration++;
+      if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
+      locationWatch = null;
+      notify(message);
+    };
+    locationWatch = navigator.geolocation.watchPosition(
+      async position => {
+        if (!isCurrent() || converting) return;
+        converting = true;
+        const { latitude, longitude, heading } = position.coords;
+        if (Number.isFinite(heading)) updateLocationHeading(heading);
+        let coordinates;
+        try {
+          coordinates = await convertLocationGps([latitude, longitude], isCurrent);
+        } catch {
+          stopWithNotice('定位坐标转换失败，请重试');
+          return;
+        } finally {
+          converting = false;
+        }
+        if (!isCurrent()) return;
+        const [lat, lng] = coordinates;
+        const point = [lng, lat];
+        lastUserLocation = point;
+        showUserLocation(point, heading);
+        if (centerNext) {
+          try {
+            focusUserFromLocateButton(point);
+          } catch (error) {
+            console.warn('定位视图调整失败', error);
+            map.setZoomAndCenter(17, point);
+          }
+          centerNext = false;
+        }
+      },
+      error => {
+        stopWithNotice(error.code === 1 ? '请允许浏览器访问位置' : '定位失败，请检查定位权限和网络');
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+    );
+  };
+
+  window.addEventListener('pagehide', () => {
+    locationWatchGeneration++;
+    if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
+    locationWatch = null;
+    lastUserLocation = null;
+    locationRequest++;
+    window.removeEventListener('deviceorientationabsolute', onLocationOrientation);
+    window.removeEventListener('deviceorientation', onLocationOrientation);
+    orientationListening = false;
+  });
+
+  // 启动定位只执行一次。用户拖动、缩放或手动定位后，迟到的结果不能抢回视角。
+  let initialCenterPending = false;
+
+  function centerOnInitialLocation() {
+    if (!window.isSecureContext || !navigator.geolocation) return;
+    initialCenterPending = true;
+    const cancel = () => {
+      initialCenterPending = false;
+    };
+    map.on('dragstart', cancel);
+    map.on('zoomstart', cancel);
+    const request = locationRequest;
+    navigator.geolocation.getCurrentPosition(
+      async position => {
+        try {
+          if (request !== locationRequest) return;
+          const [lat, lng] = await convertGps([position.coords.latitude, position.coords.longitude]);
+          if (request !== locationRequest) return;
+          showUserLocation([lng, lat], position.coords.heading);
+          if (!initialCenterPending) return;
+          initialCenterPending = false;
+          centerOnUserRadius([lng, lat]);
+        } catch {
+          cancel();
+        }
+      },
+      cancel,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+    if (
+      typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission !== 'function'
+    ) {
+      enableLocationOrientation();
+    }
+  }
+
+  return { centerOnInitialLocation };
+}
