@@ -1,0 +1,85 @@
+# FieldMap
+
+[简体中文](README.zh-CN.md)
+
+FieldMap is a delivery mapping application built with AMap, a Vite frontend and a Go API. It includes a separate administration interface and supports SQLite and MariaDB.
+
+## Features
+
+- Create and edit point, area and building annotations on the map.
+- Sign in to synchronize personal annotations across devices.
+- Browse public broadcasts as a guest.
+- Manage accounts, invitation codes, permissions and broadcasts in the admin interface.
+
+## Quick start with Docker
+
+Requirements are Docker and Docker Compose with `include` support.
+
+```bash
+cp .env.example .env
+# Edit .env before starting
+docker compose up -d --build
+```
+
+Set `AMAP_KEY` and `AMAP_SECURITY_CODE` to your AMap Web JS API credentials. The example selects SQLite. To use MariaDB, set `DATABASE_DRIVER=mariadb` and replace both database passwords with strong, distinct values.
+
+Open the main application at http://localhost:8080 and the admin interface at http://localhost:8081. Check service status with `docker compose ps` and API health at http://localhost:8080/healthz.
+
+Set `ADMIN_PASSWORD` in `.env` for the top-level `admin` account. When left empty, the server generates a password and persists it in the admin secret volume. Retrieve it from the fieldmap service logs on first creation. Regular registration requires an invitation code.
+
+## Storage
+
+| Mode | Host storage |
+| --- | --- |
+| SQLite | `./data/fieldmap.sqlite` |
+| MariaDB | `./data/${DB_NAME:-fieldmap}` |
+| Docker development | `./data/fieldmap_dev` |
+
+Keep database files, passwords and backups out of Git. Back up data and stop writes before switching databases. Changing the driver does not synchronize existing data. See [database migration](backend/README.md#双向迁移与切库) for the migration script and overwrite options. Older named database volumes must be migrated before using the new bind mounts.
+
+## Development
+
+For hot reload with Docker, configure `.env` including MariaDB passwords, then run
+
+```bash
+docker compose -f compose.dev.yml up -d
+docker compose -f compose.dev.yml logs -f api web admin
+```
+
+The main app runs at http://localhost:3000, admin at http://localhost:5174 and API at http://localhost:3001. Stop with `docker compose -f compose.dev.yml down`. See [DEV.md](DEV.md) for details.
+
+For native development, install Node.js 22 and Go 1.27, prepare `.env`, then run in separate terminals
+
+```bash
+npm ci
+npm --prefix admin ci
+npm run api
+```
+
+```bash
+npm run dev
+```
+
+```bash
+npm run admin:dev
+```
+
+The Vite servers use ports 5173 and 5174. The API listens on 3001.
+
+## Build
+
+```bash
+npm run build
+npm run admin:build
+go -C backend build -o /tmp/fieldmap .
+```
+
+## Project layout
+
+- `src.js`, `style.css` — main map interface
+- `admin/` — independent admin frontend
+- `backend/` — Go API, database and authentication
+- `compose.*.yml` — deployment and development services
+- `scripts/` — development and database migration scripts
+
+See the [backend guide](backend/README.md) for API endpoints and configuration.
