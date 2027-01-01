@@ -1,0 +1,143 @@
+.user-location {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.user-dot {
+  width: 17px;
+  height: 17px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #2878eb;
+  box-shadow:
+    0 0 0 5px #2878eb33,
+    0 2px 6px #183f8355;
+}
+.user-heading {
+  display: none;
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  left: -19px;
+  top: -19px;
+  border-radius: 50%;
+  transform: rotate(var(--heading, 0deg));
+  background: conic-gradient(from -35deg, #2878eb66 0deg 70deg, transparent 70deg 360deg);
+}
+.user-location.has-heading .user-heading {
+  display: block;
+}
+
+.user-center {
+  position: relative;
+  z-index: 900;
+}
+.user-avatar {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #d3e3d7;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #e5f0e8;
+  color: #52785b;
+  cursor: pointer;
+}
+.user-avatar:hover,
+.user-avatar[aria-expanded='true'] {
+  background: #d6e8db;
+}
+.user-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 9px);
+  width: 160px;
+  padding: 7px;
+  border: 1px solid #e0e9e1;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 8px 24px #263c2c25;
+}
+.user-menu.hidden,
+.user-menu button.hidden {
+  display: none;
+}
+.user-menu-title {
+  padding: 8px 10px;
+  color: #718076;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #edf1ed;
+}
+.user-menu button {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: white;
+  color: #405448;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.user-menu button:hover {
+  background: #f0f5f1;
+}
+.user-avatar.has-avatar {
+  padding: 0;
+  overflow: hidden;
+}
+.user-avatar img,
+.user-dot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.user-avatar.has-avatar svg {
+  display: none;
+}
+.user-location.has-avatar .user-dot {
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  z-index: 1;
+}
+.user-location.has-avatar {
+  width: 36px;
+  height: 36px;
+}
+.user-location.has-avatar .user-heading {
+  left: -12px;
+  top: -12px;
+}
+.crop-sheet {
+  max-width: 380px;
+}
+#crop-canvas {
+  display: block;
+  width: min(256px, 100%);
+  aspect-ratio: 1;
+  margin: 14px auto;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+  background: #edf2ed;
+}
+#crop-zoom {
+  width: 100%;
+}
+.brand img.logo {
+  object-fit: cover;
+  border-radius: 11px;
+}
+#layers[aria-pressed='true'] {
+  background: #33483b;
+  color: #fff;
+  border-color: #33483b;
+}

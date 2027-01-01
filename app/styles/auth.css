@@ -1,0 +1,159 @@
+.auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(25, 34, 29, 0.46);
+  backdrop-filter: blur(3px);
+}
+.auth-overlay.hidden {
+  display: none;
+}
+.auth-card {
+  width: min(390px, 100%);
+  padding: 25px 24px 21px;
+  border: 1px solid #e7ece8;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 20px 70px #17241b38;
+}
+.auth-mark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  background: #edf4ee;
+  color: #4f7959;
+  border-radius: 13px;
+  font-size: 22px;
+  font-weight: 700;
+}
+.auth-card h2 {
+  margin: 15px 0 4px;
+  color: #26302b;
+  font-size: 20px;
+}
+.auth-card > p {
+  margin: 0 0 18px;
+  color: #89948b;
+  font-size: 11px;
+}
+.auth-card label {
+  display: block;
+  margin: 12px 0;
+  color: #647168;
+  font-size: 11px;
+}
+.auth-card input {
+  display: block;
+  width: 100%;
+  height: 42px;
+  margin-top: 6px;
+  padding: 0 11px;
+  border: 1px solid #dfe7e0;
+  border-radius: 8px;
+  background: #fff;
+  color: #26302b;
+  font: 13px inherit;
+  outline-color: #82a58a;
+}
+.auth-message {
+  min-height: 17px;
+  margin: 8px 0;
+  color: #bc4e42;
+  font-size: 11px;
+}
+.auth-submit {
+  width: 100%;
+  height: 43px;
+}
+.auth-submit:disabled {
+  opacity: 0.65;
+}
+.auth-switch {
+  width: 100%;
+  margin-top: 13px;
+  border: 0;
+  background: transparent;
+  color: #5e8065;
+  font-size: 11px;
+}
+.auth-overlay input:focus {
+  border-color: #88a98f;
+  outline: 2px solid #dcebe0;
+}
+.sync {
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .auth-card {
+    padding: 22px 19px 18px;
+  }
+  .auth-card h2 {
+    font-size: 18px;
+  }
+  .auth-card input {
+    height: 44px;
+  }
+  .sync {
+    max-width: 125px;
+  }
+}
+.logout {
+  border: 1px solid #e1e9e2;
+  border-radius: 18px;
+  background: #fff;
+  color: #587f63;
+  padding: 8px 12px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.logout.hidden {
+  display: none;
+}
+@media (max-width: 700px) {
+  .logout {
+    padding: 8px 9px;
+    font-size: 10px;
+  }
+}
+.header-actions .default-color-button {
+  position: static;
+  transform: none;
+  flex: none;
+}
+.auth-card label.hidden {
+  display: none;
+}
+.auth-card {
+  position: relative;
+}
+.auth-dismiss {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  border: 0;
+  background: transparent;
+  color: #819087;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tools button:disabled,
+#import:disabled,
+#edit-default-color:disabled,
+#draw-palette button:disabled,
+#palette button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+.custom-pin.readonly-pin {
+  cursor: default;
+}
