@@ -2,6 +2,7 @@
 services:
   # 数据库仅在 Compose 内部网络提供服务。
   mariadb:
+    container_name: note-atlas-mariadb
     image: mariadb:11.8
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD in .env}

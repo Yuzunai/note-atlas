@@ -2,6 +2,7 @@
 services:
   # 身份服务独占账号数据库和 RSA 私钥。
   identity:
+    container_name: note-atlas-identity
     build:
       context: .
       dockerfile: identity/Dockerfile
@@ -22,6 +23,7 @@ services:
     restart: unless-stopped
   # Go API 与主地图静态页面。
   fieldmap:
+    container_name: note-atlas-app
     build: .
     environment:
       AMAP_KEY: ${AMAP_KEY:-}
@@ -43,6 +45,7 @@ services:
 
   # 独立管理 API，负责管理员认证和账号、广播管理。
   admin-api:
+    container_name: note-atlas-admin-api
     build:
       context: .
       dockerfile: admin-backend/Dockerfile
@@ -56,6 +59,7 @@ services:
 
   # 独立管理后台，Nginx 将后台 API 请求转发给 admin-api。
   admin:
+    container_name: note-atlas-admin
     build: ./admin
     ports:
       - "8001:80"

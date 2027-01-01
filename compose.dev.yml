@@ -3,6 +3,7 @@ name: fieldmap-dev
 services:
   # 独立身份数据库与签名私钥仅挂载给身份服务。
   identity:
+    container_name: note-atlas-dev-identity
     image: golang:1.27-alpine
     working_dir: /workspace/identity
     environment:
@@ -27,6 +28,7 @@ services:
       retries: 60
   # 监听 Go 源码变化并重新编译 API。
   api:
+    container_name: note-atlas-dev-api
     image: golang:1.27-alpine
     working_dir: /workspace/backend
     environment:
@@ -59,6 +61,7 @@ services:
         condition: service_healthy
   # 管理 API 单独编译运行，共用开发数据库。
   admin-api:
+    container_name: note-atlas-dev-admin-api
     image: golang:1.27-alpine
     working_dir: /workspace/admin-backend
     environment:
@@ -80,6 +83,7 @@ services:
         condition: service_healthy
   # 主地图 Vite 开发服务。
   web:
+    container_name: note-atlas-dev-web
     image: node:22-alpine
     working_dir: /workspace
     volumes:
@@ -95,6 +99,7 @@ services:
       - api
   # 管理端 Vite 开发服务。
   admin:
+    container_name: note-atlas-dev-admin
     image: node:22-alpine
     working_dir: /workspace/admin
     volumes:
@@ -110,6 +115,7 @@ services:
       - admin-api
   # 开发数据库，与生产数据目录隔离。
   mariadb:
+    container_name: note-atlas-dev-mariadb
     image: mariadb:11.8
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD}
