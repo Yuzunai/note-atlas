@@ -632,13 +632,29 @@ function showUserLocation(point, heading) {
     map.add(locationMarker);
   } else locationMarker.setPosition(point);
 }
+function focusUserFromLocateButton(point) {
+  if (innerWidth > 700) { map.setZoomAndCenter(17, point); return; }
+  map.setZoomAndCenter(17, point, true);
+  const mapRect = map.getContainer().getBoundingClientRect();
+  const drawerRect = drawer.getBoundingClientRect();
+  const visibleHeight = Math.max(0, Math.min(mapRect.height, drawerRect.top - mapRect.top));
+  if (!visibleHeight) return;
+  const target = map.lngLatToContainer(point);
+  const center = map.lngLatToContainer(map.getCenter());
+  const desiredX = mapRect.width / 2, desiredY = visibleHeight / 2;
+  const adjustedCenter = map.containerToLngLat(new AMap.Pixel(
+    center.getX() + target.getX() - desiredX,
+    center.getY() + target.getY() - desiredY
+  ));
+  map.setCenter(adjustedCenter, true);
+}
 $('#locate').onclick = () => {
   initialCenterPending = false;
   if (!map || !AMap) { notify('地图尚未加载'); return; }
   if (!navigator.geolocation) { notify('当前浏览器不支持定位'); return; }
   if (!window.isSecureContext) { notify('定位需要 HTTPS 或 localhost'); return; }
   enableLocationOrientation();
-  if (locationWatch !== null) { if (lastUserLocation) map.setZoomAndCenter(17, lastUserLocation); return; }
+  if (locationWatch !== null) { if (lastUserLocation) focusUserFromLocateButton(lastUserLocation); return; }
   locationRequest++;
   let centerNext = true;
   locationWatch = navigator.geolocation.watchPosition(async position => {
@@ -651,7 +667,7 @@ $('#locate').onclick = () => {
       const point = [lng, lat];
       lastUserLocation = point;
       showUserLocation(point, heading);
-      if (centerNext) { map.setZoomAndCenter(17, point); centerNext = false; }
+      if (centerNext) { focusUserFromLocateButton(point); centerNext = false; }
     } catch { notify('定位坐标转换失败，请重试'); }
   }, error => {
     if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
