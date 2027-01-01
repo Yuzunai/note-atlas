@@ -7,12 +7,19 @@ const TAGS = { good: { label: '好送', color: '#25865b' }, hard: { label: '不�
 const KEY = 'fieldmap-v3';
 const $ = s => document.querySelector(s);
 const app = document.querySelector('#app');
-app.innerHTML = `<header><div class="brand"><span class="logo">送</span><div><b>送单地图</b><small>地图区域 · 自定义标注</small></div></div><div class="header-actions"><button class="sync" id="sync" title="登录后可编辑和同步标注">● <span>登录同步</span></button><button class="logout hidden" id="main-logout" type="button">退出登录</button><button class="default-color-button" id="edit-default-color" type="button" title="编辑默认颜色" aria-label="编辑默认颜色"><i></i>编辑</button></div></header>
+app.innerHTML = `<header><div class="brand"><span class="logo">送</span><div><b>送单地图</b><small>地图区域 · 自定义标注</small></div></div><div class="header-actions"><button class="sync" id="sync" title="登录后可编辑和同步标注">● <span>登录同步</span></button><button class="logout hidden" id="change-password" type="button">修改密码</button><button class="logout hidden" id="main-logout" type="button">退出登录</button><button class="default-color-button" id="edit-default-color" type="button" title="编辑默认颜色" aria-label="编辑默认颜色"><i></i>编辑</button></div></header>
 <main><section class="map-wrap"><div id="map"></div><div class="map-top"><div class="search">⌕ <input id="search" placeholder="搜索标注文字或备注" autocomplete="off"><button id="search-go">定位</button></div><button id="layers" class="round" title="切换地图样式">▤</button></div><div class="map-status" id="status"><i></i>地图加载中</div><div class="zoom-tools"><button id="locate" title="定位到我">◎</button></div><div id="drawbar" class="drawbar hidden"><span id="drawhint">点击地图添加顶点</span><button id="undo">撤销</button><button id="finish">完成</button><button id="cancel-draw">取消</button></div></section>
 <section class="drawer"><div class="grab"></div><div class="drawer-head"><div><h1>地图标注</h1><p><span id="count">0</span> 条 · <span id="storage-mode">只读浏览</span></p></div><div><button class="export" id="export">导出</button><button class="export" id="import">导入</button><input id="file" type="file" accept=".json,.geojson,.kml,application/json,application/vnd.google-earth.kml+xml" hidden></div></div><div class="tools"><button data-mode="point" class="active"><span>●</span>标记地点</button><button data-mode="area"><span>⬡</span>标注区域</button><button data-mode="building"><span>▦</span>标注楼栋</button></div><div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div><div class="color-row"><span>默认颜色</span><div id="draw-palette"></div></div><div class="list-toolbar"><b>最近标注</b><div><button id="publish-map" hidden>广播</button><button id="batch-delete" hidden>批量删除</button><button id="confirm-delete" hidden>删除所选</button><button id="cancel-delete" hidden>取消</button><button id="submit-broadcast" hidden>提交</button><button id="cancel-broadcast" hidden>取消</button><button id="fit-all">显示全部</button></div></div><input id="list-search" class="list-search" placeholder="搜索标注文字或备注"><label id="select-all-label" hidden><input id="select-all" type="checkbox"> 全选当前结果</label><div id="list" class="list"></div><nav class="list-pages"><button id="page-prev">上一页</button><span id="page-info"></span><button id="page-next">下一页</button></nav><div class="foot"><span id="foot-help">拖动地图浏览 · 登录后可编辑标注</span><span>高德在线地图</span></div></section></main>
 <div class="modal hidden" id="modal"><div class="sheet"><div class="sheet-title"><div><h2 id="modal-heading">标注内容</h2><p id="modal-subtitle">自定义文字、颜色和备注</p></div><button id="close" aria-label="关闭">×</button></div><label>地图上显示的文字<input id="title" placeholder="例如：小区东门、3号楼、好送" maxlength="48"></label><label>备注<textarea id="note" placeholder="门禁、楼层、电梯、送达经验等" rows="3" maxlength="400"></textarea></label><div class="colors"><span>标注颜色</span><div id="palette"></div></div><div class="modal-actions"><button class="delete hidden" id="delete">删除标注</button><button class="save" id="save">保存标注</button></div></div></div>
 <div class="modal hidden" id="palette-editor-modal"><div class="sheet palette-editor-sheet"><div class="sheet-title"><div><h2>编辑常用颜色</h2><p>修改后会更新标注颜色选项</p></div><button id="palette-editor-close" aria-label="关闭">×</button></div><div class="palette-editor-grid" id="palette-editor-grid"></div><div class="modal-actions palette-editor-actions"><button class="delete" id="palette-reset">恢复初始色</button><button class="export" id="palette-cancel">取消</button><button class="save" id="palette-save">保存颜色</button></div></div></div>
 <div class="modal hidden" id="help-modal"><div class="sheet"><div class="sheet-title"><h2>怎么用</h2><button id="help-close">×</button></div><p class="help-copy">地点：点地图放置文字标记，可拖动调整。区域和楼栋：逐点勾勒边界，点“完成”后填写文字、颜色和备注。点已有标记可以编辑或删除。</p><p class="help-copy">地图和地址搜索需要联网。标注保存在当前设备浏览器中；导入/导出支持 GeoJSON 与 KML 点和区域。</p></div></div>
+<div class="modal hidden" id="password-modal"><form class="sheet" id="password-form">
+<div class="sheet-title"><div><h2>修改密码</h2><p>修改后所有设备需要重新登录</p></div><button type="button" id="password-close" aria-label="关闭">×</button></div>
+<label>原密码<input name="currentPassword" type="password" autocomplete="current-password" maxlength="128" required></label>
+<label>新密码<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<label>确认新密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+<p id="password-message" role="alert"></p><div class="modal-actions"><button class="save" type="submit">保存密码</button></div>
+</form></div>
 <div class="auth-overlay hidden" id="auth-overlay">
 <form class="auth-card" id="auth-form">
 <button class="auth-dismiss" id="auth-dismiss" type="button" aria-label="关闭">×</button><div class="auth-mark">送</div>
@@ -48,7 +55,7 @@ const itemColor = x => x.color || TAGS[x.tag]?.color || selectedColor;
 const itemTitle = x => (x.title || '').trim() || (x.tag && TAGS[x.tag] ? TAGS[x.tag].label : kindLabel(x));
 function accountDataKey(user = currentUser) { return user ? `fieldmap-v3:user:${encodeURIComponent(user.username)}` : KEY; }
 function persist() { if (currentUser) localStorage.setItem(accountDataKey(), JSON.stringify(data)); else if (!localStorage.getItem('fieldmap-legacy-owner')) localStorage.setItem(KEY, JSON.stringify(data)); $('#sync span').textContent = currentUser ? `${currentUser.username} · 同步` : '登录同步'; if (currentUser && !applyingRemote) scheduleSync(); }
-function updateAccessMode() { updatePublishAccess(); const readOnly = !currentUser; if (readOnly && mode !== 'point') setMode('point'); $('#auth-overlay').classList.add('hidden'); if (readOnly) { $('#modal').classList.add('hidden'); $('#palette-editor-modal').classList.add('hidden'); } $('#main-logout').classList.toggle('hidden', readOnly); $('#sync span').textContent = readOnly ? '登录同步' : `${currentUser.username} · 同步`; $('#sync').title = readOnly ? '登录后可编辑和同步标注' : '查看使用说明'; $('#storage-mode').textContent = readOnly ? '只读浏览' : '账号同步'; $('#foot-help').textContent = readOnly ? '拖动地图浏览 · 登录后可编辑标注' : '拖动地图浏览，拖动点位可调整位置'; $('#edit-default-color').disabled = readOnly; $('#import').disabled = readOnly; document.querySelectorAll('.tools button, #draw-palette button, #palette button').forEach(button => { button.disabled = readOnly; }); $('#hint').textContent = readOnly ? '登录后可新建和编辑标注；当前为只读浏览。' : '点击地图添加标注，可自定义文字、颜色和备注。'; }
+function updateAccessMode() { updatePublishAccess(); const readOnly = !currentUser; if (readOnly && mode !== 'point') setMode('point'); $('#auth-overlay').classList.add('hidden'); if (readOnly) { $('#modal').classList.add('hidden'); $('#palette-editor-modal').classList.add('hidden'); } $('#main-logout').classList.toggle('hidden', readOnly); $('#change-password').classList.toggle('hidden', readOnly); if (readOnly) closePasswordModal(); $('#sync span').textContent = readOnly ? '登录同步' : `${currentUser.username} · 同步`; $('#sync').title = readOnly ? '登录后可编辑和同步标注' : '查看使用说明'; $('#storage-mode').textContent = readOnly ? '只读浏览' : '账号同步'; $('#foot-help').textContent = readOnly ? '拖动地图浏览 · 登录后可编辑标注' : '拖动地图浏览，拖动点位可调整位置'; $('#edit-default-color').disabled = readOnly; $('#import').disabled = readOnly; document.querySelectorAll('.tools button, #draw-palette button, #palette button').forEach(button => { button.disabled = readOnly; }); $('#hint').textContent = readOnly ? '登录后可新建和编辑标注；当前为只读浏览。' : '点击地图添加标注，可自定义文字、颜色和备注。'; }
 function scheduleSync() { syncVersion++; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 650); }
 async function apiRequest(url, method = 'GET', body = undefined, token = legacyAuthToken) { const headers = {}; if (body !== undefined) headers['Content-Type'] = 'application/json'; if (token) headers.Authorization = `Bearer ${token}`; const response = await fetch(url, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) }); let payload = {}; try { payload = await response.json(); } catch {} if (!response.ok) throw new Error(payload.error || `请求失败 (${response.status})`); return payload; }
 async function syncNow() { if (!currentUser || syncBusy) return; syncTimer = null; syncBusy = true; const sentVersion = syncVersion; $('#sync span').textContent = '正在同步'; try { const result = await apiRequest('/api/sync', 'PUT', { annotations: data }); lastRemoteUpdate = result.updatedAt; if (sentVersion !== syncVersion) scheduleSync(); else $('#sync span').textContent = `${currentUser.username} · 已同步`; const publicResult = await apiRequest('/api/public-map', 'GET', undefined, ''); broadcastData = ensureItems(publicResult.broadcastAnnotations || []); lastBroadcastUpdate = publicResult.broadcastUpdatedAt || 0; applyingRemote = true; render(); applyingRemote = false; } catch (error) { $('#sync span').textContent = '同步待重试'; console.warn('Sync unavailable:', error.message); } finally { syncBusy = false; } }
@@ -102,6 +109,42 @@ async function submitAuth(event, mode) {
 }
 $('#auth-form').onsubmit = event => submitAuth(event, 'login');
 $('#register-form').onsubmit = event => submitAuth(event, 'register');
+
+function closePasswordModal() {
+  $('#password-modal').classList.add('hidden');
+  $('#password-form').reset();
+  $('#password-message').textContent = '';
+}
+$('#change-password').onclick = () => {
+  closePasswordModal();
+  $('#password-modal').classList.remove('hidden');
+  $('#password-form [name="currentPassword"]').focus();
+};
+$('#password-close').onclick = closePasswordModal;
+$('#password-form').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget, fields = new FormData(form);
+  const currentPassword = fields.get('currentPassword'), newPassword = fields.get('newPassword');
+  const message = $('#password-message'), button = form.querySelector('[type="submit"]');
+  if (newPassword !== fields.get('confirmPassword')) {
+    message.textContent = '两次输入的密码不一致';
+    return;
+  }
+  button.disabled = true;
+  message.textContent = '';
+  try {
+    await apiRequest('/api/auth/password', 'POST', { currentPassword, newPassword });
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    closePasswordModal();
+    forgetSession();
+    setAuthMode('login');
+    $('#auth-overlay').classList.remove('hidden');
+    $('#auth-message').textContent = '密码已修改，请使用新密码登录';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally { button.disabled = false; }
+};
 
 $('#main-logout').onclick = async () => { $('#main-logout').disabled = true; try { await apiRequest('/api/auth/logout', 'POST'); clearTimeout(syncTimer); syncTimer = null; forgetSession(); } catch (error) { status(`退出失败：${error.message}`); } finally { $('#main-logout').disabled = false; } };
 function status(text, good = false) { $('#status').innerHTML = `<i class="${good ? 'green' : ''}"></i>${text}`; }

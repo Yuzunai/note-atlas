@@ -233,6 +233,11 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			logout(w, r)
 			return
 		}
+	case "/api/auth/password":
+		if r.Method == http.MethodPost {
+			changePassword(w, r)
+			return
+		}
 	case "/api/auth/me", "/api/sync":
 		current, err := authenticatedUser(r)
 		if err != nil {
@@ -378,6 +383,77 @@ func login(w http.ResponseWriter, r *http.Request) {
 	}
 	setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, authResponse{User: found})
+}
+
+func changePassword(w http.ResponseWriter, r *http.Request) {
+	current, authErr := authenticatedUser(r)
+	if authErr != nil {
+		writeError(w, authErr)
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if err := decodeJSON(w, r, 16*1024, &req); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := validatePassword(req.NewPassword); err != nil {
+		writeError(w, err)
+		return
+	}
+	if req.CurrentPassword == req.NewPassword {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "新密码不能与原密码相同"})
+		return
+	}
+	var salt, stored string
+	if err := db.QueryRow("SELECT password_salt,password_hash FROM users WHERE id=? AND deleted_at=0 AND disabled=0", current.ID).Scan(&salt, &stored); err != nil {
+		writeJSON(w, 500, map[string]string{"error": "读取账号失败"})
+		return
+	}
+	computed, err := passwordDigest(req.CurrentPassword, salt)
+	if err != nil || subtle.ConstantTimeCompare([]byte(computed), []byte(stored)) != 1 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "原密码不正确"})
+		return
+	}
+	newSalt, err := randomID()
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "修改密码失败"})
+		return
+	}
+	newHash, err := passwordDigest(req.NewPassword, newSalt)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "修改密码失败"})
+		return
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "修改密码失败"})
+		return
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec("UPDATE users SET password_salt=?,password_hash=? WHERE id=? AND password_hash=? AND deleted_at=0 AND disabled=0", newSalt, newHash, current.ID, stored)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "修改密码失败"})
+		return
+	}
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "账号状态已变化，请重新登录"})
+		return
+	}
+	for _, table := range []string{"sessions", "admin_sessions"} {
+		if _, err = tx.Exec("UPDATE "+table+" SET deleted_at=? WHERE user_id=? AND deleted_at=0", time.Now().UnixMilli(), current.ID); err != nil {
+			writeJSON(w, 500, map[string]string{"error": "修改密码失败"})
+			return
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		writeJSON(w, 500, map[string]string{"error": "修改密码失败"})
+		return
+	}
+	clearSessionCookie(w, r)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func refreshSession(w http.ResponseWriter, r *http.Request) {

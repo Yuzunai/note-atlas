@@ -93,6 +93,7 @@ docker run --rm -p 8080:8080 \
 - `POST /api/auth/refresh`
 - `GET /api/auth/me`
 - `POST /api/auth/logout`
+- `POST /api/auth/password`（需登录，JSON 包含 `currentPassword` 和 `newPassword`）。修改成功后撤销该用户的主应用和后台会话，需重新登录。虚拟顶级 admin 密码由环境变量或密码文件管理。
 - `GET /api/public-map`（无需登录，只返回管理员广播标注）
 - `POST /api/admin/auth/login`
 - `POST /api/admin/auth/refresh`
