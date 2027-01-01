@@ -443,7 +443,71 @@ $('#search-go').onclick = () => {
   if (found) focusAnnotation(found);
   else notify('没有找到这条标注');
 }; $('#search').onkeydown = e => { if (e.key === 'Enter') $('#search-go').click(); };
-$('#locate').onclick = () => { AMap.plugin('AMap.Geolocation', () => { const geo = new AMap.Geolocation({ enableHighAccuracy: true, timeout: 10000, showButton: false, zoomToAccuracy: true }); geo.getCurrentPosition((s, r) => s === 'complete' ? map.setZoomAndCenter(17, r.position) : notify('定位失败，请检查浏览器定位权限')); }); };
+let locationWatch = null, locationMarker = null, locationNode = null;
+let locationRequest = 0, userHeading = null, orientationListening = false;
+function updateLocationHeading(heading) {
+  if (!Number.isFinite(heading)) return;
+  userHeading = (heading + 360) % 360;
+  if (locationNode) {
+    locationNode.style.setProperty('--heading', `${userHeading}deg`);
+    locationNode.classList.add('has-heading');
+  }
+}
+function onLocationOrientation(event) {
+  if (Number.isFinite(event.webkitCompassHeading)) updateLocationHeading(event.webkitCompassHeading);
+  else if (event.absolute && Number.isFinite(event.alpha)) updateLocationHeading(360 - event.alpha);
+}
+function enableLocationOrientation() {
+  if (orientationListening) return;
+  const listen = () => {
+    if (orientationListening) return;
+    window.addEventListener('deviceorientationabsolute', onLocationOrientation);
+    window.addEventListener('deviceorientation', onLocationOrientation);
+    orientationListening = true;
+  };
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission().then(permission => { if (permission === 'granted') listen(); }).catch(() => {});
+  } else listen();
+}
+$('#locate').onclick = () => {
+  if (!map || !AMap) { notify('地图尚未加载'); return; }
+  if (!navigator.geolocation) { notify('当前浏览器不支持定位'); return; }
+  if (!window.isSecureContext) { notify('定位需要 HTTPS 或 localhost'); return; }
+  enableLocationOrientation();
+  let centerNext = true;
+  if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
+  locationWatch = navigator.geolocation.watchPosition(async position => {
+    const request = ++locationRequest;
+    const { latitude, longitude, heading } = position.coords;
+    if (Number.isFinite(heading)) updateLocationHeading(heading);
+    try {
+      const [lat, lng] = await convertGps([latitude, longitude]);
+      if (request !== locationRequest) return;
+      const point = [lng, lat];
+      if (!locationMarker) {
+        locationNode = document.createElement('div');
+        locationNode.className = 'user-location';
+        locationNode.innerHTML = '<span class="user-heading"></span><span class="user-dot"></span>';
+        if (userHeading !== null) updateLocationHeading(userHeading);
+        locationMarker = new AMap.Marker({ position: point, content: locationNode, anchor: 'center', zIndex: 200 });
+        map.add(locationMarker);
+      } else locationMarker.setPosition(point);
+      if (centerNext) { map.setZoomAndCenter(17, point); centerNext = false; }
+    } catch { notify('定位坐标转换失败，请重试'); }
+  }, error => {
+    if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
+    locationWatch = null;
+    notify(error.code === 1 ? '请允许浏览器访问位置' : '定位失败，请检查定位权限和网络');
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+};
+window.addEventListener('pagehide', () => {
+  if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
+  locationWatch = null;
+  locationRequest++;
+  window.removeEventListener('deviceorientationabsolute', onLocationOrientation);
+  window.removeEventListener('deviceorientation', onLocationOrientation);
+  orientationListening = false;
+});
 $('#layers').onclick = () => { mapStyle = mapStyle === 'normal' ? 'dark' : 'normal'; map.setMapStyle(mapStyle === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal'); };
 $('#sync').onclick = () => { if (!currentUser) { setAuthMode('login'); $('#auth-overlay').classList.remove('hidden'); $('#auth-username').focus(); } else $('#help-modal').classList.remove('hidden'); }; $('#help-close').onclick = () => $('#help-modal').classList.add('hidden');
 function download(text, name, type) { const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type })); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
