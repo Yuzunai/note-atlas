@@ -287,7 +287,28 @@ $('#password-form').onsubmit = async event => {
 $('#main-logout').onclick = async () => { closeUserMenu(); $('#main-logout').disabled = true; try { await apiRequest('/api/auth/logout', 'POST'); clearTimeout(syncTimer); syncTimer = null; forgetSession(); } catch (error) { status(`退出失败：${error.message}`); } finally { $('#main-logout').disabled = false; } };
 function status(text, good = false) { $('#status').innerHTML = `<i class="${good ? 'green' : ''}"></i>${text}`; }
 function loadAMap(key) { return new Promise((resolve, reject) => { window._AMapSecurityConfig = { serviceHost: `${location.origin}/_AMapService` }; const script = document.createElement('script'); script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`; script.onload = () => resolve(window.AMap); script.onerror = () => reject(new Error('高德地图加载失败，请检查网络、Key 和平台设置')); document.head.append(script); }); }
-function convertGps(latlng) { return new Promise((resolve, reject) => { AMap.convertFrom([latlng[1], latlng[0]], 'gps', (state, result) => { const loc = result?.locations?.[0]; if (state === 'complete' && loc) resolve([loc.getLat(), loc.getLng()]); else reject(new Error('坐标转换失败')); }); }); }
+function convertGps(latlng) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('坐标转换超时')), 10000);
+    try {
+      // 使用高德支持的经纬度字符串，避免单点数组解析差异。
+      AMap.convertFrom(`${latlng[1]},${latlng[0]}`, 'gps', (state, result) => {
+        clearTimeout(timer);
+        const loc = result?.locations?.[0];
+        if (state === 'complete' && loc) resolve([loc.getLat(), loc.getLng()]);
+        else reject(new Error('坐标转换失败'));
+      });
+    } catch (error) { clearTimeout(timer); reject(error); }
+  });
+}
+async function convertLocationGps(latlng, isCurrent) {
+  try { return await convertGps(latlng); }
+  catch (error) {
+    await new Promise(resolve => setTimeout(resolve, 700));
+    if (!isCurrent()) throw error;
+    return convertGps(latlng);
+  }
+}
 function openBroadcastEditor(item) {
   if (currentUser?.role !== 'admin') return;
   editingBroadcast = item.id;
@@ -581,7 +602,7 @@ $('#search-go').onclick = () => {
   else notify('没有找到这条标注');
 }; $('#search').onkeydown = e => { if (e.key === 'Enter') $('#search-go').click(); };
 let locationWatch = null, locationMarker = null, locationNode = null, lastUserLocation = null;
-let locationRequest = 0, userHeading = null, orientationListening = false;
+let locationRequest = 0, locationWatchGeneration = 0, userHeading = null, orientationListening = false;
 function updateLocationHeading(heading) {
   if (!Number.isFinite(heading)) return;
   userHeading = (heading + 360) % 360;
@@ -656,27 +677,44 @@ $('#locate').onclick = () => {
   enableLocationOrientation();
   if (locationWatch !== null) { if (lastUserLocation) focusUserFromLocateButton(lastUserLocation); return; }
   locationRequest++;
-  let centerNext = true;
-  locationWatch = navigator.geolocation.watchPosition(async position => {
-    const request = ++locationRequest;
-    const { latitude, longitude, heading } = position.coords;
-    if (Number.isFinite(heading)) updateLocationHeading(heading);
-    try {
-      const [lat, lng] = await convertGps([latitude, longitude]);
-      if (request !== locationRequest) return;
-      const point = [lng, lat];
-      lastUserLocation = point;
-      showUserLocation(point, heading);
-      if (centerNext) { focusUserFromLocateButton(point); centerNext = false; }
-    } catch { notify('定位坐标转换失败，请重试'); }
-  }, error => {
+  const generation = ++locationWatchGeneration;
+  const isCurrent = () => generation === locationWatchGeneration;
+  let centerNext = true, converting = false;
+  const stopWithNotice = message => {
+    if (!isCurrent()) return;
+    locationWatchGeneration++;
     if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
     locationWatch = null;
-    lastUserLocation = null;
-    notify(error.code === 1 ? '请允许浏览器访问位置' : '定位失败，请检查定位权限和网络');
+    notify(message);
+  };
+  locationWatch = navigator.geolocation.watchPosition(async position => {
+    if (!isCurrent() || converting) return;
+    converting = true;
+    const { latitude, longitude, heading } = position.coords;
+    if (Number.isFinite(heading)) updateLocationHeading(heading);
+    let coordinates;
+    try {
+      coordinates = await convertLocationGps([latitude, longitude], isCurrent);
+    } catch {
+      stopWithNotice('定位坐标转换失败，请重试');
+      return;
+    } finally { converting = false; }
+    if (!isCurrent()) return;
+    const [lat, lng] = coordinates;
+    const point = [lng, lat];
+    lastUserLocation = point;
+    showUserLocation(point, heading);
+    if (centerNext) {
+      try { focusUserFromLocateButton(point); }
+      catch (error) { console.warn('定位视图调整失败', error); map.setZoomAndCenter(17, point); }
+      centerNext = false;
+    }
+  }, error => {
+    stopWithNotice(error.code === 1 ? '请允许浏览器访问位置' : '定位失败，请检查定位权限和网络');
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
 };
 window.addEventListener('pagehide', () => {
+  locationWatchGeneration++;
   if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
   locationWatch = null;
   lastUserLocation = null;
@@ -724,6 +762,7 @@ function centerOnInitialLocation() {
   const request = locationRequest;
   navigator.geolocation.getCurrentPosition(async position => {
     try {
+      if (request !== locationRequest) return;
       const [lat, lng] = await convertGps([position.coords.latitude, position.coords.longitude]);
       if (request !== locationRequest) return;
       showUserLocation([lng, lat], position.coords.heading);
