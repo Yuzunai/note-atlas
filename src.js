@@ -580,7 +580,7 @@ $('#search-go').onclick = () => {
   if (found) focusAnnotation(found);
   else notify('没有找到这条标注');
 }; $('#search').onkeydown = e => { if (e.key === 'Enter') $('#search-go').click(); };
-let locationWatch = null, locationMarker = null, locationNode = null;
+let locationWatch = null, locationMarker = null, locationNode = null, lastUserLocation = null;
 let locationRequest = 0, userHeading = null, orientationListening = false;
 function updateLocationHeading(heading) {
   if (!Number.isFinite(heading)) return;
@@ -634,13 +634,13 @@ function showUserLocation(point, heading) {
 }
 $('#locate').onclick = () => {
   initialCenterPending = false;
-  locationRequest++;
   if (!map || !AMap) { notify('地图尚未加载'); return; }
   if (!navigator.geolocation) { notify('当前浏览器不支持定位'); return; }
   if (!window.isSecureContext) { notify('定位需要 HTTPS 或 localhost'); return; }
   enableLocationOrientation();
+  if (locationWatch !== null) { if (lastUserLocation) centerOnUserRadius(lastUserLocation); return; }
+  locationRequest++;
   let centerNext = true;
-  if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
   locationWatch = navigator.geolocation.watchPosition(async position => {
     const request = ++locationRequest;
     const { latitude, longitude, heading } = position.coords;
@@ -649,18 +649,21 @@ $('#locate').onclick = () => {
       const [lat, lng] = await convertGps([latitude, longitude]);
       if (request !== locationRequest) return;
       const point = [lng, lat];
+      lastUserLocation = point;
       showUserLocation(point, heading);
       if (centerNext) { centerOnUserRadius(point); centerNext = false; }
     } catch { notify('定位坐标转换失败，请重试'); }
   }, error => {
     if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
     locationWatch = null;
+    lastUserLocation = null;
     notify(error.code === 1 ? '请允许浏览器访问位置' : '定位失败，请检查定位权限和网络');
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
 };
 window.addEventListener('pagehide', () => {
   if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
   locationWatch = null;
+  lastUserLocation = null;
   locationRequest++;
   window.removeEventListener('deviceorientationabsolute', onLocationOrientation);
   window.removeEventListener('deviceorientation', onLocationOrientation);
@@ -834,6 +837,23 @@ $('#submit-broadcast').onclick = async () => {
     status('广播已更新', true);
   } catch { status('广播失败'); }
 };
+
+// Ignore rapid repeats and keep asynchronous actions locked until completion.
+function guardRepeatedClicks(button, interval = 700) {
+  const action = button.onclick;
+  if (!action) return;
+  let lastClick = -Infinity, pending = false;
+  button.onclick = async function(event) {
+    const now = performance.now();
+    if (pending || now - lastClick < interval) return;
+    lastClick = now;
+    pending = true;
+    try { await action.call(this, event); }
+    finally { pending = false; }
+  };
+}
+['#locate', '#layers', '#search-go', '#save', '#delete', '#confirm-delete',
+ '#submit-broadcast', '#main-logout', '#avatar-reset'].forEach(selector => guardRepeatedClicks($(selector)));
 
 updateAccessMode();
 start();
