@@ -715,7 +715,20 @@ function centerOnInitialLocation() {
   }, cancel, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableLocationOrientation();
 }
-async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 11, center: SHANGHAI_CENTER, viewMode: '2D', mapStyle: `amap://styles/${mapStyle}`, resizeEnable: true }); centerOnInitialLocation(); map.on('click', e => { if (!currentUser || !$('#modal').classList.contains('hidden')) return; if (mode === 'point') placePoint(e); else addDrawingVertex(e); }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
+async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 11, center: SHANGHAI_CENTER, viewMode: '2D', mapStyle: `amap://styles/${mapStyle}`, resizeEnable: true, doubleClickZoom: true }); centerOnInitialLocation();
+  let mapClickTimer = null;
+  const cancelMapClick = () => { clearTimeout(mapClickTimer); mapClickTimer = null; };
+  map.on('dblclick', cancelMapClick);
+  map.on('zoomstart', cancelMapClick);
+  map.on('click', e => {
+    cancelMapClick();
+    if (!currentUser || !$('#modal').classList.contains('hidden')) return;
+    mapClickTimer = setTimeout(() => {
+      mapClickTimer = null;
+      if (!currentUser || !$('#modal').classList.contains('hidden')) return;
+      if (mode === 'point') placePoint(e); else addDrawingVertex(e);
+    }, 300);
+  }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
 
 window.addEventListener('offline', () => status('离线 · 高德底图需要网络'));
 setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; if (colorDirty) saveColorSettings(); try { const remote = await apiRequest('/api/sync'); if (!colorDirty && remote.colorUpdatedAt > colorUpdatedAt && validColorSettings(remote.colorSettings)) { colorUpdatedAt = remote.colorUpdatedAt; applyColorSettings(remote.colorSettings); localStorage.setItem(colorKey(), JSON.stringify({ ...remote.colorSettings, dirty: false })); } const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
