@@ -1,0 +1,57 @@
+package fieldmap
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+)
+
+func readBroadcastAnnotations() ([]json.RawMessage, int64, string, error) {
+	var raw, updatedBy string
+	var updatedAt int64
+	err := db.QueryRow("SELECT annotations_json,updated_at,updated_by FROM broadcast_maps WHERE deleted_at=0 AND id=1").Scan(&raw, &updatedAt, &updatedBy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return []json.RawMessage{}, 0, "", nil
+	}
+	if err != nil {
+		return nil, 0, "", err
+	}
+	var annotations []json.RawMessage
+	if err = json.Unmarshal([]byte(raw), &annotations); err != nil {
+		return nil, 0, "", err
+	}
+	if annotations == nil {
+		annotations = []json.RawMessage{}
+	}
+	return annotations, updatedAt, updatedBy, nil
+}
+
+// 广播以整份标注列表为单位替换。
+func writeBroadcastAnnotations(w http.ResponseWriter, r *http.Request, current user) {
+	var request mapRequest
+	if err := decodeJSON(w, r, 5*1024*1024, &request); err != nil {
+		writeError(w, err)
+		return
+	}
+	if request.Annotations == nil || len(request.Annotations) > 10000 {
+		writeJSON(w, 400, map[string]string{"error": "广播标注格式不正确"})
+		return
+	}
+	raw, err := json.Marshal(request.Annotations)
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": "广播标注格式不正确"})
+		return
+	}
+	query := `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,deleted_at=0`
+	if dbDriver == "mysql" {
+		query = `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at),updated_by=VALUES(updated_by),deleted_at=0`
+	}
+	_, err = db.Exec(query, string(raw), time.Now().UnixMilli(), current.ID)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": "保存广播标注失败"})
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
