@@ -102,3 +102,61 @@ header{position:relative}.default-color-button{position:absolute;right:151px;top
 #crop-canvas { display: block; width: min(256px, 100%); aspect-ratio: 1; margin: 14px auto; border-radius: 50%; touch-action: none; cursor: grab; background: #edf2ed; }
 #crop-zoom { width: 100%; }
 .brand img.logo { object-fit: cover; border-radius: 11px; }
+#layers[aria-pressed="true"] { background: #33483b; color: #fff; border-color: #33483b; }
+
+/* 地图样式与页面共用深浅主题。 */
+html[data-theme="dark"] { color-scheme: dark; color: #dbe5dd; background: #18221c; }
+html[data-theme="dark"] body,
+html[data-theme="dark"] main { background: #18221c; color: #dbe5dd; }
+html[data-theme="dark"] header,
+html[data-theme="dark"] .drawer,
+html[data-theme="dark"] .sheet,
+html[data-theme="dark"] .auth-card,
+html[data-theme="dark"] .user-menu,
+html[data-theme="dark"] .grab,
+html[data-theme="dark"] .search,
+html[data-theme="dark"] .round,
+html[data-theme="dark"] .map-status,
+html[data-theme="dark"] .zoom-tools button,
+html[data-theme="dark"] .field-dialog,
+html[data-theme="dark"] .drawbar { background: #25322a; color: #dbe5dd; border-color: #38483c; }
+html[data-theme="dark"] .brand,
+html[data-theme="dark"] .drawer-head h1,
+html[data-theme="dark"] .sheet h2,
+html[data-theme="dark"] .auth-card h2,
+html[data-theme="dark"] .field-dialog h2,
+html[data-theme="dark"] .list article b,
+html[data-theme="dark"] .list-toolbar,
+html[data-theme="dark"] .user-menu button { color: #dbe5dd; }
+html[data-theme="dark"] .tools button,
+html[data-theme="dark"] .export,
+html[data-theme="dark"] .default-color-button,
+html[data-theme="dark"] .user-menu button,
+html[data-theme="dark"] .palette-edit-item,
+html[data-theme="dark"] .list-pages button,
+html[data-theme="dark"] .sync,
+html[data-theme="dark"] .user-avatar,
+html[data-theme="dark"] .auth-mark,
+html[data-theme="dark"] .hint,
+html[data-theme="dark"] #page-info { background: #304036; border-color: #435748; color: #b9d2bf; }
+html[data-theme="dark"] .tools button.active,
+html[data-theme="dark"] .user-menu button:hover,
+html[data-theme="dark"] .list-pages button:hover:not(:disabled) { background: #405746; color: #e0eee2; border-color: #66856c; }
+html[data-theme="dark"] #app input:not([type="color"]):not([type="checkbox"]):not([type="range"]):not([type="file"]),
+html[data-theme="dark"] #app textarea { background: #1d2921; color: #e0ebe2; border-color: #405245; }
+html[data-theme="dark"] .brand small,
+html[data-theme="dark"] .drawer-head p,
+html[data-theme="dark"] .list article small,
+html[data-theme="dark"] .foot,
+html[data-theme="dark"] .sheet-title p,
+html[data-theme="dark"] .auth-card > p,
+html[data-theme="dark"] .field-dialog p,
+html[data-theme="dark"] .user-menu-title { color: #a3b4a7; }
+html[data-theme="dark"] .list article,
+html[data-theme="dark"] .user-menu-title,
+html[data-theme="dark"] .foot { border-color: #38483c; }
+html[data-theme="dark"] .search button,
+html[data-theme="dark"] .field-dialog-actions button { background: #35483b; color: #dce9df; }
+html[data-theme="dark"] .save,
+html[data-theme="dark"] .field-dialog-actions .field-dialog-primary { background: #52775b; color: #fff; }
+html[data-theme="dark"] .user-menu { border: 1px solid #38483c; }

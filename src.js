@@ -606,7 +606,35 @@ function enableLocationOrientation() {
     DeviceOrientationEvent.requestPermission().then(permission => { if (permission === 'granted') listen(); }).catch(() => {});
   } else listen();
 }
+function centerOnUserRadius(point) {
+  const [lng, lat] = point;
+  const angularRadius = 2500 / 6378137;
+  const latitude = lat * Math.PI / 180;
+  const latitudeDelta = angularRadius * 180 / Math.PI;
+  const longitudeDelta = angularRadius / Math.max(Math.cos(latitude), 0.01) * 180 / Math.PI;
+  const bounds = new AMap.Bounds(
+    new AMap.LngLat(lng - longitudeDelta, lat - latitudeDelta),
+    new AMap.LngLat(lng + longitudeDelta, lat + latitudeDelta)
+  );
+  // 将半径 2.5 公里的范围完整放入当前地图视口。
+  map.setBounds(bounds, true, [0, 0, 0, 0]);
+  map.setCenter(point, true);
+}
+function showUserLocation(point, heading) {
+  if (Number.isFinite(heading)) updateLocationHeading(heading);
+  if (!locationMarker) {
+    locationNode = document.createElement('div');
+    locationNode.className = 'user-location';
+    locationNode.innerHTML = '<span class="user-heading"></span><span class="user-dot"></span>';
+    refreshLocationAvatar();
+    if (userHeading !== null) updateLocationHeading(userHeading);
+    locationMarker = new AMap.Marker({ position: point, content: locationNode, anchor: 'center', zIndex: 200 });
+    map.add(locationMarker);
+  } else locationMarker.setPosition(point);
+}
 $('#locate').onclick = () => {
+  initialCenterPending = false;
+  locationRequest++;
   if (!map || !AMap) { notify('地图尚未加载'); return; }
   if (!navigator.geolocation) { notify('当前浏览器不支持定位'); return; }
   if (!window.isSecureContext) { notify('定位需要 HTTPS 或 localhost'); return; }
@@ -621,16 +649,8 @@ $('#locate').onclick = () => {
       const [lat, lng] = await convertGps([latitude, longitude]);
       if (request !== locationRequest) return;
       const point = [lng, lat];
-      if (!locationMarker) {
-        locationNode = document.createElement('div');
-        locationNode.className = 'user-location';
-        locationNode.innerHTML = '<span class="user-heading"></span><span class="user-dot"></span>';
-        refreshLocationAvatar();
-        if (userHeading !== null) updateLocationHeading(userHeading);
-        locationMarker = new AMap.Marker({ position: point, content: locationNode, anchor: 'center', zIndex: 200 });
-        map.add(locationMarker);
-      } else locationMarker.setPosition(point);
-      if (centerNext) { map.setZoomAndCenter(17, point); centerNext = false; }
+      showUserLocation(point, heading);
+      if (centerNext) { centerOnUserRadius(point); centerNext = false; }
     } catch { notify('定位坐标转换失败，请重试'); }
   }, error => {
     if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
@@ -646,7 +666,23 @@ window.addEventListener('pagehide', () => {
   window.removeEventListener('deviceorientation', onLocationOrientation);
   orientationListening = false;
 });
-$('#layers').onclick = () => { mapStyle = mapStyle === 'normal' ? 'dark' : 'normal'; map.setMapStyle(mapStyle === 'dark' ? 'amap://styles/dark' : 'amap://styles/normal'); };
+let mapStyle = 'normal';
+try { if (localStorage.getItem('note-atlas-theme') === 'dark') mapStyle = 'dark'; } catch {}
+function applyMapTheme() {
+  document.documentElement.dataset.theme = mapStyle;
+  const button = $('#layers');
+  button.setAttribute('aria-pressed', String(mapStyle === 'dark'));
+  button.title = mapStyle === 'dark' ? '切换浅色地图和界面' : '切换深色地图和界面';
+}
+applyMapTheme();
+$('#layers').onclick = () => {
+  if (!map) { notify('地图尚未加载'); return; }
+  const nextStyle = mapStyle === 'normal' ? 'dark' : 'normal';
+  map.setMapStyle(`amap://styles/${nextStyle}`);
+  mapStyle = nextStyle;
+  applyMapTheme();
+  try { localStorage.setItem('note-atlas-theme', mapStyle); } catch {}
+};
 $('#sync').onclick = () => { if (!currentUser) { setAuthMode('login'); $('#auth-overlay').classList.remove('hidden'); $('#auth-username').focus(); } else $('#help-modal').classList.remove('hidden'); }; $('#help-close').onclick = () => $('#help-modal').classList.add('hidden');
 function download(text, name, type) { const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type })); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 $('#export').onclick = () => { const fc = { type: 'FeatureCollection', name: '浦江地图标注', features: data.map(x => ({ type: 'Feature', properties: { title: x.title || '', note: x.note || '', color: itemColor(x), kind: x.type || 'point', coordSystem: 'GCJ02' }, geometry: x.type === 'area' || x.type === 'building' ? { type: 'Polygon', coordinates: [[...x.latlng.map(p => [p[1], p[0]]), [x.latlng[0][1], x.latlng[0][0]]]] } : { type: 'Point', coordinates: [x.latlng[1], x.latlng[0]] } })) }; download(JSON.stringify(fc, null, 2), 'pujiang-map-notes.geojson', 'application/geo+json'); };
@@ -658,7 +694,28 @@ $('#file').onchange = async e => { if (!currentUser) { e.target.value = ''; retu
   } catch (err) { notify(`导入失败：${err.message}`); } e.target.value = ''; };
 
 async function migrateCoordinates() { for (const x of data) { if (x.coordSystem === 'GCJ02' || !x.latlng) continue; if (x.type === 'point') x.latlng = await convertGps(x.latlng); else x.latlng = await Promise.all(x.latlng.map(convertGps)); x.coordSystem = 'GCJ02'; } }
-async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 4, center: [104, 35], viewMode: '2D', mapStyle: 'amap://styles/normal', resizeEnable: true }); map.on('click', e => { if (!currentUser || !$('#modal').classList.contains('hidden')) return; if (mode === 'point') placePoint(e); else addDrawingVertex(e); }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
+const SHANGHAI_CENTER = [121.47, 31.23];
+let initialCenterPending = false;
+function centerOnInitialLocation() {
+  if (!window.isSecureContext || !navigator.geolocation) return;
+  initialCenterPending = true;
+  const cancel = () => { initialCenterPending = false; };
+  map.on('dragstart', cancel);
+  map.on('zoomstart', cancel);
+  const request = locationRequest;
+  navigator.geolocation.getCurrentPosition(async position => {
+    try {
+      const [lat, lng] = await convertGps([position.coords.latitude, position.coords.longitude]);
+      if (request !== locationRequest) return;
+      showUserLocation([lng, lat], position.coords.heading);
+      if (!initialCenterPending) return;
+      initialCenterPending = false;
+      centerOnUserRadius([lng, lat]);
+    } catch { cancel(); }
+  }, cancel, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableLocationOrientation();
+}
+async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 11, center: SHANGHAI_CENTER, viewMode: '2D', mapStyle: `amap://styles/${mapStyle}`, resizeEnable: true }); centerOnInitialLocation(); map.on('click', e => { if (!currentUser || !$('#modal').classList.contains('hidden')) return; if (mode === 'point') placePoint(e); else addDrawingVertex(e); }); await migrateCoordinates(); render(); await restoreSession(); status(currentUser ? '高德在线地图 · 账号标注同步已就绪' : '高德在线地图 · 只读浏览', true); } catch (err) { status('地图未连接'); $('#list').innerHTML = `<div class="empty">${esc(err.message)}<br>检查 .env 配置和网络后刷新页面。</div>`; console.error(err); } }
 
 window.addEventListener('offline', () => status('离线 · 高德底图需要网络'));
 setInterval(async () => { if (!currentUser || syncBusy || syncTimer) return; if (colorDirty) saveColorSettings(); try { const remote = await apiRequest('/api/sync'); if (!colorDirty && remote.colorUpdatedAt > colorUpdatedAt && validColorSettings(remote.colorSettings)) { colorUpdatedAt = remote.colorUpdatedAt; applyColorSettings(remote.colorSettings); localStorage.setItem(colorKey(), JSON.stringify({ ...remote.colorSettings, dirty: false })); } const personalChanged = remote.updatedAt > lastRemoteUpdate; const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate; if (personalChanged || broadcastChanged) { if (personalChanged) { data = ensureItems(remote.annotations); lastRemoteUpdate = remote.updatedAt; } if (broadcastChanged) { broadcastData = ensureItems(remote.broadcastAnnotations || []); lastBroadcastUpdate = remote.broadcastUpdatedAt; } applyingRemote = true; render(); applyingRemote = false; } } catch {} }, 15000);
