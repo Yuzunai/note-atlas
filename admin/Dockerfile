@@ -3,6 +3,7 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY index.html src.js dialogs.js style.css vite.config.js ./
+COPY app/ ./app/
 RUN npm run build
 
 FROM nginx:alpine

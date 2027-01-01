@@ -14,14 +14,24 @@ export function showDialog(message, { confirm = false, danger = false } = {}) {
       el.type = 'button';
       el.textContent = label;
       if (primary) el.className = danger ? 'field-dialog-danger' : 'field-dialog-primary';
-      el.onclick = () => { accepted = primary; dialog.close(); };
+      el.onclick = () => {
+        accepted = primary;
+        dialog.close();
+      };
       actions.append(el);
     }
     if (confirm) button('取消', false);
     button('确定', true);
     dialog.append(title, text, actions);
     document.body.append(dialog);
-    dialog.addEventListener('close', () => { dialog.remove(); resolve(accepted); }, { once: true });
+    dialog.addEventListener(
+      'close',
+      () => {
+        dialog.remove();
+        resolve(accepted);
+      },
+      { once: true }
+    );
     dialog.showModal();
   });
 }
