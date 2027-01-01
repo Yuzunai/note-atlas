@@ -47,7 +47,7 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     avatar.applyAvatar('');
     updateAccessMode();
     avatar.loadAvatar();
-    localStorage.setItem('fieldmap-auth-user', JSON.stringify(state.user));
+    localStorage.setItem('note-atlas-auth-user', JSON.stringify(state.user));
     await sync.restoreAccountData();
     updateAccessMode();
     $('#auth-message').textContent = '';
@@ -62,6 +62,7 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     state.user = null;
     avatar.applyAvatar('');
     clearLegacyToken();
+    localStorage.removeItem('note-atlas-auth-user');
     localStorage.removeItem('fieldmap-auth-user');
     updateAccessMode();
     render();

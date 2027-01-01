@@ -1,8 +1,10 @@
+import { readStorage } from './storage.js';
 // 旧版 token 仅在恢复会话时可用，登录或退出后统一使用同源 Cookie。
-let legacyAuthToken = localStorage.getItem('fieldmap-auth-token') || '';
+let legacyAuthToken = readStorage('note-atlas-auth-token') || '';
 
 export function clearLegacyToken() {
   legacyAuthToken = '';
+  localStorage.removeItem('note-atlas-auth-token');
   localStorage.removeItem('fieldmap-auth-token');
 }
 

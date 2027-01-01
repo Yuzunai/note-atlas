@@ -1,3 +1,4 @@
+import { readStorage } from './storage.js';
 import { $ } from './dom.js';
 import { apiRequest } from './api.js';
 import { state } from './state.js';
@@ -16,7 +17,7 @@ const BASE_COLORS = [
 
 function loadPalette() {
   try {
-    const saved = JSON.parse(localStorage.getItem('fieldmap-color-palette') || 'null');
+    const saved = JSON.parse(readStorage('note-atlas-color-palette') || 'null');
     if (
       Array.isArray(saved) &&
       saved.length === BASE_COLORS.length &&
@@ -29,7 +30,7 @@ function loadPalette() {
 }
 
 let colors = loadPalette();
-const savedDefaultColor = localStorage.getItem('fieldmap-default-color');
+const savedDefaultColor = readStorage('note-atlas-default-color');
 let selectedColor = /^#[0-9a-f]{6}$/i.test(savedDefaultColor || '') ? savedDefaultColor : colors[0];
 
 export function itemColor(item) {
@@ -45,7 +46,7 @@ export function initPalette(onColorChange) {
   let colorSaving = false;
 
   function colorKey() {
-    return state.user ? `fieldmap-colors:user:${encodeURIComponent(state.user.username)}` : null;
+    return state.user ? `note-atlas-colors:user:${encodeURIComponent(state.user.username)}` : null;
   }
 
   function validColorSettings(value) {
@@ -106,7 +107,7 @@ export function initPalette(onColorChange) {
     const key = colorKey();
     let local;
     try {
-      local = JSON.parse(localStorage.getItem(key) || 'null');
+      local = JSON.parse(readStorage(key) || 'null');
     } catch {}
     colorUpdatedAt = remote.colorUpdatedAt || 0;
     colorDirty = false;
@@ -124,16 +125,16 @@ export function initPalette(onColorChange) {
       // 将旧版浏览器颜色迁移到首次登录的账号。
       let palette;
       try {
-        palette = JSON.parse(localStorage.getItem('fieldmap-color-palette') || 'null');
+        palette = JSON.parse(readStorage('note-atlas-color-palette') || 'null');
       } catch {}
       const legacy = {
         palette: palette || [...BASE_COLORS],
-        defaultColor: localStorage.getItem('fieldmap-default-color') || BASE_COLORS[0],
+        defaultColor: readStorage('note-atlas-default-color') || BASE_COLORS[0],
       };
-      const claimed = localStorage.getItem('fieldmap-colors-legacy-owner');
+      const claimed = readStorage('note-atlas-colors-legacy-owner');
       if (!claimed && validColorSettings(legacy)) {
         applyColorSettings(legacy);
-        localStorage.setItem('fieldmap-colors-legacy-owner', state.user.username);
+        localStorage.setItem('note-atlas-colors-legacy-owner', state.user.username);
         queueColorSettings();
       } else {
         applyColorSettings({ palette: BASE_COLORS, defaultColor: BASE_COLORS[0] });

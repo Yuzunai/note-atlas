@@ -1,3 +1,4 @@
+import { readStorage } from './storage.js';
 import { $ } from './dom.js';
 import { apiRequest } from './api.js';
 import { ensureItems, mergeAnnotations } from './annotations.js';
@@ -12,13 +13,13 @@ export function initSync(render, palette) {
     applyingRemote = false;
 
   function accountDataKey(user = state.user) {
-    return user ? `fieldmap-v3:user:${encodeURIComponent(user.username)}` : LEGACY_MAP_KEY;
+    return user ? `note-atlas-v3:user:${encodeURIComponent(user.username)}` : LEGACY_MAP_KEY;
   }
 
   function persist() {
     if (state.user) {
       localStorage.setItem(accountDataKey(), JSON.stringify(state.items));
-    } else if (!localStorage.getItem('fieldmap-legacy-owner')) {
+    } else if (!readStorage('note-atlas-legacy-owner')) {
       localStorage.setItem(LEGACY_MAP_KEY, JSON.stringify(state.items));
     }
     $('#sync span').textContent = state.user ? '同步' : '登录同步';
@@ -63,18 +64,19 @@ export function initSync(render, palette) {
   async function restoreAccountData() {
     // 本机旧数据仅允许首个登录账号认领，之后按账号分别缓存。
     const storageKey = accountDataKey();
-    const hadAccountData = localStorage.getItem(storageKey) !== null;
+    const cached = readStorage(storageKey);
+    const hadAccountData = cached !== null;
     if (hadAccountData) {
       try {
-        state.items = ensureItems(JSON.parse(localStorage.getItem(storageKey)));
+        state.items = ensureItems(JSON.parse(cached));
       } catch {
         state.items = [];
       }
     } else {
-      const claimed = localStorage.getItem('fieldmap-legacy-owner');
+      const claimed = readStorage('note-atlas-legacy-owner');
       if (!claimed) {
         state.items = ensureItems(state.items);
-        localStorage.setItem('fieldmap-legacy-owner', state.user.username);
+        localStorage.setItem('note-atlas-legacy-owner', state.user.username);
       } else {
         state.items = [];
       }

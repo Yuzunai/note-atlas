@@ -1,5 +1,5 @@
-const SHELL = 'fieldmap-shell-v2';
-const TILES = 'fieldmap-tiles-v1';
+const SHELL = 'note-atlas-shell-v2';
+const TILES = 'note-atlas-tiles-v1';
 const ASSETS = ['/', '/index.html'];
 self.addEventListener('install', event => { event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => ![SHELL, TILES].includes(k)).map(k => caches.delete(k))))); self.clients.claim(); });

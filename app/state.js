@@ -1,13 +1,14 @@
+import { readStorage } from './storage.js';
 import { ensureItems } from './annotations.js';
 
-export const LEGACY_MAP_KEY = 'fieldmap-v3';
+export const LEGACY_MAP_KEY = 'note-atlas-v3';
 
 // 兼容早期没有账号的版本。首次登录时由同步模块处理归属。
 function loadLegacyItems() {
   let data;
   try {
     data = JSON.parse(
-      localStorage.getItem(LEGACY_MAP_KEY) ||
+      readStorage(LEGACY_MAP_KEY) ||
         localStorage.getItem('fieldmap-v2') ||
         localStorage.getItem('fieldmap') ||
         '[]'
