@@ -1,8 +1,8 @@
-# FieldMap
+# NoteAtlas · 笔记地图
 
 [简体中文](README.zh-CN.md)
 
-FieldMap is a delivery mapping application built with AMap, a Vite frontend and a Go API. It includes a separate administration interface and supports SQLite and MariaDB.
+NoteAtlas is a map notes application built with AMap, a Vite frontend and a Go API. It includes a separate administration interface and supports SQLite and MariaDB.
 
 ## Features
 

@@ -260,6 +260,6 @@ func RunIdentity() {
 	mux.HandleFunc("/api/auth/", handleAPI)
 	mux.HandleFunc("/api/avatar", handleAPI)
 	port := envOr("PORT", "8083")
-	log.Printf("FieldMap identity listening on %s", port)
+	log.Printf("NoteAtlas identity listening on %s", port)
 	log.Fatal((&http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe())
 }

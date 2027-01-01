@@ -1,9 +1,9 @@
 ---
 name: fieldmap-development
-description: "在送单地图 FieldMap 仓库开发功能、修复问题、调整配置或文档、迁移数据和部署服务时使用。涵盖高德地图主应用、独立管理端、Go API、SQLite、MariaDB 和 Docker Compose，以及每次修改后的本地 Git 提交。"
+description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调整配置或文档、迁移数据和部署服务时使用。涵盖高德地图主应用、独立管理端、Go API、SQLite、MariaDB 和 Docker Compose，以及每次修改后的本地 Git 提交。"
 ---
 
-# 送单地图项目开发与部署
+# 笔记地图项目开发与部署
 
 ## 输入与范围
 

@@ -8,19 +8,19 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 app.innerHTML = `
   <section class="login-wrap" id="login-wrap">
     <form class="login-card" id="login-form">
-      <div class="brand-mark">送</div>
-      <p class="eyebrow">FIELD MAP · ADMIN</p>
+      <img class="brand-mark" src="/brand.png" alt="">
+      <p class="eyebrow">笔记地图 · 管理后台</p>
       <h1>管理后台</h1>
-      <p class="muted">管理员账号登录后可管理账号、邀请码和广播标注。后台登录状态与主应用分开保存。</p>
+      <p class="muted">管理员账号登录后可管理账号、邀请码和广播标注。主应用与后台共享登录状态。</p>
       <label>账号<input id="username" value="admin" autocomplete="username" required></label>
       <label>密码<input id="password" type="password" autocomplete="current-password" required></label>
-      <p class="password-help" style="margin:8px 0;color:#79867c;font-size:11px;line-height:1.5">未设置 ADMIN_PASSWORD 时，查看生成密码：<code style="white-space:normal;overflow-wrap:anywhere">docker compose logs fieldmap</code></p>
+      <p class="password-help" style="margin:8px 0;color:#79867c;font-size:11px;line-height:1.5">未设置 ADMIN_PASSWORD 时，查看生成密码：<code style="white-space:normal;overflow-wrap:anywhere">docker compose logs identity</code></p>
       <p class="message" id="login-message"></p>
       <button class="primary" id="login-button">登录后台</button>
     </form>
   </section>
   <section class="dashboard hidden" id="dashboard">
-    <header class="topbar"><div><span class="eyebrow">FIELD MAP · ADMIN</span><h1>管理后台</h1></div><div class="account"><span id="account-label"></span><button class="quiet" id="logout">退出登录</button></div></header>
+    <header class="topbar"><div><span class="eyebrow">笔记地图 · 管理后台</span><h1>管理后台</h1></div><div class="account"><span id="account-label"></span><button class="quiet" id="logout">退出登录</button></div></header>
     <div class="notice hidden" id="notice"></div>
     <section class="panel">
       <div class="panel-head"><div><h2>邀请码</h2><p>新账号注册必须提供尚未失效的邀请码。</p></div></div>

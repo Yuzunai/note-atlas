@@ -87,7 +87,7 @@ func RunMain() {
 	mux.HandleFunc("/_AMapService/", handleAMapProxy)
 	mux.HandleFunc("/", serveApp)
 	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
-	log.Printf("FieldMap Go backend listening on %s", port)
+	log.Printf("NoteAtlas Go backend listening on %s", port)
 	log.Fatal(server.ListenAndServe())
 }
 

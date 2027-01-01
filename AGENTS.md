@@ -1,4 +1,4 @@
-# FieldMap 开发约定
+# 笔记地图 NoteAtlas 开发约定
 
 - 先运行 `git status --short`，保护用户已有改动。按任务使用 `.agents/skills/fieldmap-development/SKILL.md`。
 - 节省 token。用 `rg` 定位相关模块和符号，按需读取片段，复用已有结果。避免全仓扫描、重复读取和粘贴完整日志。

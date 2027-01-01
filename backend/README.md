@@ -1,4 +1,4 @@
-# FieldMap Go 后端
+# 笔记地图 NoteAtlas Go 后端
 
 这是主应用的 Go API 项目，负责账号登录、地图同步和高德地图服务代理。身份服务位于 `identity/`，启动和迁移见 [身份服务说明](../identity/README.md)。管理 API 位于 `admin-backend/`，共享数据库和认证代码位于 `server/`。独立运行和 Docker Compose 均支持 SQLite 和 MariaDB。
 

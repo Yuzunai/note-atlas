@@ -7,7 +7,7 @@ const TAGS = { good: { label: '好送', color: '#25865b' }, hard: { label: '不�
 const KEY = 'fieldmap-v3';
 const $ = s => document.querySelector(s);
 const app = document.querySelector('#app');
-app.innerHTML = `<header><div class="brand"><span class="logo">记</span><div><b>笔记</b><small>地图区域</small></div></div><div class="header-actions"><button class="sync" id="sync" title="登录后可编辑和同步标注">● <span>登录同步</span></button><button class="default-color-button" id="edit-default-color" type="button" title="编辑默认颜色" aria-label="编辑默认颜色"><i></i>编辑</button><div class="user-center">
+app.innerHTML = `<header><div class="brand"><img class="logo" src="/brand.png" alt=""><div><b>笔记地图</b><small>NoteAtlas</small></div></div><div class="header-actions"><button class="sync" id="sync" title="登录后可编辑和同步标注">● <span>登录同步</span></button><button class="default-color-button" id="edit-default-color" type="button" title="编辑默认颜色" aria-label="编辑默认颜色"><i></i>编辑</button><div class="user-center">
 <button id="user-avatar" class="user-avatar" type="button" aria-label="用户中心" aria-expanded="false" aria-controls="user-menu"><svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg></button>
 <div id="user-menu" class="user-menu hidden"><div class="user-menu-title" id="user-menu-title">用户中心</div>
 <button id="user-login" type="button">登录账号</button>
@@ -38,7 +38,7 @@ app.innerHTML = `<header><div class="brand"><span class="logo">记</span><div><b
 <div class="auth-overlay hidden" id="auth-overlay">
 <form class="auth-card" id="auth-form">
 <button class="auth-dismiss" id="auth-dismiss" type="button" aria-label="关闭">×</button><div class="auth-mark">送</div>
-<h2>登录送单地图</h2><p>登录后，同一账号的标注可在多台设备间同步</p>
+<h2>登录笔记地图</h2><p>登录后，同一账号的标注可在多台设备间同步</p>
 <label>账号<input id="auth-username" name="username" autocomplete="username" minlength="3" maxlength="32" required></label>
 <label>密码<input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
 <div class="auth-message" id="auth-message"></div><button class="save auth-submit" type="submit">登录</button>
@@ -46,7 +46,7 @@ app.innerHTML = `<header><div class="brand"><span class="logo">记</span><div><b
 </form>
 <form class="auth-card hidden" id="register-form">
 <button class="auth-dismiss" type="button" aria-label="关闭">×</button><div class="auth-mark">送</div>
-<h2>创建账号</h2><p>使用邀请码注册送单地图</p>
+<h2>创建账号</h2><p>使用邀请码注册笔记地图</p>
 <label>账号<input name="username" autocomplete="username" minlength="3" maxlength="32" required></label>
 <label>密码<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
 <label>确认密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>

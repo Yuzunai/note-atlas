@@ -1,4 +1,4 @@
-# FieldMap 管理后台
+# 笔记地图 NoteAtlas 管理后台
 
 这是独立的 Vite 前端项目，调用 `admin-backend/` 中的管理 API。先在根目录运行 `npm run admin:api` 启动管理后端。
 

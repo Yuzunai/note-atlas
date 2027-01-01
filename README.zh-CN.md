@@ -1,8 +1,8 @@
-# 送单地图 FieldMap
+# 笔记地图 NoteAtlas
 
 [English](README.md)
 
-送单地图基于高德地图、Vite 前端和 Go API，提供独立管理后台，支持 SQLite 和 MariaDB。
+笔记地图基于高德地图、Vite 前端和 Go API，提供独立管理后台，支持 SQLite 和 MariaDB。
 
 ## 功能
 

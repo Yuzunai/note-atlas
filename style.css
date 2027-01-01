@@ -101,3 +101,4 @@ header{position:relative}.default-color-button{position:absolute;right:151px;top
 .crop-sheet { max-width: 380px; }
 #crop-canvas { display: block; width: min(256px, 100%); aspect-ratio: 1; margin: 14px auto; border-radius: 50%; touch-action: none; cursor: grab; background: #edf2ed; }
 #crop-zoom { width: 100%; }
+.brand img.logo { object-fit: cover; border-radius: 11px; }
