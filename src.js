@@ -9,7 +9,7 @@ const $ = s => document.querySelector(s);
 const app = document.querySelector('#app');
 app.innerHTML = `<header><div class="brand"><span class="logo">送</span><div><b>送单地图</b><small>地图区域 · 自定义标注</small></div></div><div class="header-actions"><button class="sync" id="sync" title="登录后可编辑和同步标注">● <span>登录同步</span></button><button class="logout hidden" id="change-password" type="button">修改密码</button><button class="logout hidden" id="main-logout" type="button">退出登录</button><button class="default-color-button" id="edit-default-color" type="button" title="编辑默认颜色" aria-label="编辑默认颜色"><i></i>编辑</button></div></header>
 <main><section class="map-wrap"><div id="map"></div><div class="map-top"><div class="search">⌕ <input id="search" placeholder="搜索标注文字或备注" autocomplete="off"><button id="search-go">定位</button></div><button id="layers" class="round" title="切换地图样式">▤</button></div><div class="map-status" id="status"><i></i>地图加载中</div><div class="zoom-tools"><button id="locate" title="定位到我">◎</button></div><div id="drawbar" class="drawbar hidden"><span id="drawhint">点击地图添加顶点</span><button id="undo">撤销</button><button id="finish">完成</button><button id="cancel-draw">取消</button></div></section>
-<section class="drawer"><div class="grab"></div><div class="drawer-head"><div><h1>地图标注</h1><p><span id="count">0</span> 条 · <span id="storage-mode">只读浏览</span></p></div><div><button class="export" id="export">导出</button><button class="export" id="import">导入</button><input id="file" type="file" accept=".json,.geojson,.kml,application/json,application/vnd.google-earth.kml+xml" hidden></div></div><div class="tools"><button data-mode="point" class="active"><span>●</span>标记地点</button><button data-mode="area"><span>⬡</span>标注区域</button><button data-mode="building"><span>▦</span>标注楼栋</button></div><div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div><div class="color-row"><span>默认颜色</span><div id="draw-palette"></div></div><div class="list-toolbar"><b>最近标注</b><div><button id="publish-map" hidden>广播</button><button id="batch-delete" hidden>批量删除</button><button id="confirm-delete" hidden>删除所选</button><button id="cancel-delete" hidden>取消</button><button id="submit-broadcast" hidden>提交</button><button id="cancel-broadcast" hidden>取消</button><button id="fit-all">显示全部</button></div></div><input id="list-search" class="list-search" placeholder="搜索标注文字或备注"><label id="select-all-label" hidden><input id="select-all" type="checkbox"> 全选当前结果</label><div id="list" class="list"></div><nav class="list-pages"><button id="page-prev">上一页</button><span id="page-info"></span><button id="page-next">下一页</button></nav><div class="foot"><span id="foot-help">拖动地图浏览 · 登录后可编辑标注</span><span>高德在线地图</span></div></section></main>
+<section class="drawer"><button class="grab" type="button" aria-label="展开或收起地图标注抽屉" aria-expanded="true"><span></span></button><div class="drawer-head"><div><h1>地图标注</h1><p><span id="count">0</span> 条 · <span id="storage-mode">只读浏览</span></p></div><div><button class="export" id="export">导出</button><button class="export" id="import">导入</button><input id="file" type="file" accept=".json,.geojson,.kml,application/json,application/vnd.google-earth.kml+xml" hidden></div></div><div class="tools"><button data-mode="point" class="active"><span>●</span>标记地点</button><button data-mode="area"><span>⬡</span>标注区域</button><button data-mode="building"><span>▦</span>标注楼栋</button></div><div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div><div class="color-row"><span>默认颜色</span><div id="draw-palette"></div></div><div class="list-toolbar"><b>最近标注</b><div><button id="publish-map" hidden>广播</button><button id="batch-delete" hidden>批量删除</button><button id="confirm-delete" hidden>删除所选</button><button id="cancel-delete" hidden>取消</button><button id="submit-broadcast" hidden>提交</button><button id="cancel-broadcast" hidden>取消</button><button id="fit-all">显示全部</button></div></div><input id="list-search" class="list-search" placeholder="搜索标注文字或备注"><label id="select-all-label" hidden><input id="select-all" type="checkbox"> 全选当前结果</label><div id="list" class="list"></div><nav class="list-pages"><button id="page-prev">上一页</button><span id="page-info"></span><button id="page-next">下一页</button></nav><div class="foot"><span id="foot-help">拖动地图浏览 · 登录后可编辑标注</span><span>高德在线地图</span></div></section></main>
 <div class="modal hidden" id="modal"><div class="sheet"><div class="sheet-title"><div><h2 id="modal-heading">标注内容</h2><p id="modal-subtitle">自定义文字、颜色和备注</p></div><button id="close" aria-label="关闭">×</button></div><label>地图上显示的文字<input id="title" placeholder="例如：小区东门、3号楼、好送" maxlength="48"></label><label>备注<textarea id="note" placeholder="门禁、楼层、电梯、送达经验等" rows="3" maxlength="400"></textarea></label><div class="colors"><span>标注颜色</span><div id="palette"></div></div><div class="modal-actions"><button class="delete hidden" id="delete">删除标注</button><button class="save" id="save">保存标注</button></div></div></div>
 <div class="modal hidden" id="palette-editor-modal"><div class="sheet palette-editor-sheet"><div class="sheet-title"><div><h2>编辑常用颜色</h2><p>修改后会更新标注颜色选项</p></div><button id="palette-editor-close" aria-label="关闭">×</button></div><div class="palette-editor-grid" id="palette-editor-grid"></div><div class="modal-actions palette-editor-actions"><button class="delete" id="palette-reset">恢复初始色</button><button class="export" id="palette-cancel">取消</button><button class="save" id="palette-save">保存颜色</button></div></div></div>
 <div class="modal hidden" id="help-modal"><div class="sheet"><div class="sheet-title"><h2>怎么用</h2><button id="help-close">×</button></div><p class="help-copy">地点：点地图放置文字标记，可拖动调整。区域和楼栋：逐点勾勒边界，点“完成”后填写文字、颜色和备注。点已有标记可以编辑或删除。</p><p class="help-copy">地图和地址搜索需要联网。标注保存在当前设备浏览器中；导入/导出支持 GeoJSON 与 KML 点和区域。</p></div></div>
@@ -246,8 +246,37 @@ function render(save = true) { if (!map) return; if (overlays.length) map.remove
     };
   });
   updateSelectAll(); if (save) persist(); }
+const drawer = $('.drawer'), drawerHandle = $('.grab');
+let drawerState = 'half', drawerPointer = null, drawerDragged = false;
+function setDrawerState(state) {
+  drawerState = state;
+  drawer.dataset.state = state;
+  $('main').dataset.drawer = state;
+  drawerHandle.setAttribute('aria-expanded', String(state !== 'collapsed'));
+  if (state === 'collapsed') drawer.scrollTop = 0;
+}
+setDrawerState('half');
+drawerHandle.addEventListener('pointerdown', event => {
+  if (!event.isPrimary) return;
+  drawerPointer = event.clientY;
+  drawerDragged = false;
+  drawerHandle.setPointerCapture(event.pointerId);
+});
+drawerHandle.addEventListener('pointerup', event => {
+  if (drawerPointer === null) return;
+  const delta = event.clientY - drawerPointer;
+  drawerPointer = null;
+  if (Math.abs(delta) < 25) return;
+  drawerDragged = true;
+  setDrawerState(delta > 0 ? (drawerState === 'expanded' ? 'half' : 'collapsed') : (drawerState === 'collapsed' ? 'half' : 'expanded'));
+});
+drawerHandle.addEventListener('pointercancel', () => { drawerPointer = null; });
+drawerHandle.addEventListener('click', () => {
+  if (drawerDragged) { drawerDragged = false; return; }
+  setDrawerState(drawerState === 'collapsed' ? 'half' : 'collapsed');
+});
 function focusItem(i) { focusAnnotation(data[i]); }
-function focusAnnotation(x) { if (!x || !map) return; if (x.type === 'point') map.setZoomAndCenter(17, [x.latlng[1], x.latlng[0]]); else { const path = x.latlng.map(p => [p[1], p[0]]); map.setFitView([new AMap.Polygon({ path })], false, [70, 50, 70, 50], 17); } if (innerWidth <= 700) $('.drawer').classList.add('peek'); }
+function focusAnnotation(x) { if (!x || !map) return; if (x.type === 'point') map.setZoomAndCenter(17, [x.latlng[1], x.latlng[0]]); else { const path = x.latlng.map(p => [p[1], p[0]]); map.setFitView([new AMap.Polygon({ path })], false, [70, 50, 70, 50], 17); } if (innerWidth <= 700) setDrawerState('collapsed'); }
 function colorKey() { return currentUser ? `fieldmap-colors:user:${encodeURIComponent(currentUser.username)}` : null; }
 function validColorSettings(value) {
   const hex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);

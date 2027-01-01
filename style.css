@@ -40,3 +40,41 @@ header{position:relative}.default-color-button{position:absolute;right:151px;top
 .list-pages button:hover:not(:disabled){background:#deece1}
 .list-pages button:disabled{opacity:.45;cursor:default}
 #page-info{min-width:48px;text-align:center;background:#edf3ee;border-radius:20px;padding:5px 8px;font-variant-numeric:tabular-nums}
+
+/* 移动端通过把手拖动抽屉，收起后地图可占据剩余视口。 */
+@media (max-width: 700px) {
+  main { --drawer-height: 41vh; }
+  main[data-drawer="collapsed"] { --drawer-height: 34px; }
+  main[data-drawer="expanded"] { --drawer-height: 85%; }
+  .drawer {
+    height: var(--drawer-height);
+    min-height: 0;
+    max-height: 100%;
+    padding-top: 0;
+    overscroll-behavior: contain;
+  }
+  .drawer[data-state="collapsed"] > :not(.grab) { display: none; }
+  .grab {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 32px;
+    margin: 0 0 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: white;
+    touch-action: none;
+    cursor: grab;
+  }
+  .grab span { width: 38px; height: 4px; border-radius: 4px; background: #b9c7bd; }
+  .map-status, .zoom-tools { bottom: calc(var(--drawer-height) + 12px); }
+  .drawbar { bottom: calc(var(--drawer-height) + 10px); }
+}
+@media (max-width: 700px) {
+  .drawer[data-state="collapsed"] { padding-bottom: 0; overflow: hidden; }
+  .drawer[data-state="collapsed"] .grab { margin-bottom: 0; }
+}
