@@ -606,25 +606,6 @@ function enableLocationOrientation() {
     DeviceOrientationEvent.requestPermission().then(permission => { if (permission === 'granted') listen(); }).catch(() => {});
   } else listen();
 }
-let visibleMapFocus = null;
-function centerInVisibleMap(point, zoom = map.getZoom()) {
-  map.setZoomAndCenter(zoom, point, true);
-  visibleMapFocus = point;
-  const mapRect = $('#map').getBoundingClientRect();
-  if (innerWidth > 700) return;
-  const drawerTop = drawer.getBoundingClientRect().top;
-  const visibleHeight = Math.max(0, Math.min(mapRect.height, drawerTop - mapRect.top));
-  if (visibleHeight <= 0) return;
-  // 让目标落在抽屉上方可见地图的中心。
-  const center = map.containerToLngLat(new AMap.Pixel(mapRect.width / 2, mapRect.height - visibleHeight / 2));
-  map.setCenter(center, true);
-}
-drawer.addEventListener('transitionend', event => {
-  if (event.propertyName === 'height' && map && visibleMapFocus && innerWidth <= 700) centerInVisibleMap(visibleMapFocus);
-});
-window.addEventListener('resize', () => {
-  if (map && visibleMapFocus) centerInVisibleMap(visibleMapFocus);
-});
 function centerOnUserRadius(point) {
   const [lng, lat] = point;
   const angularRadius = 2500 / 6378137;
@@ -637,7 +618,7 @@ function centerOnUserRadius(point) {
   );
   // 将半径 2.5 公里的范围完整放入当前地图视口。
   map.setBounds(bounds, true, [0, 0, 0, 0]);
-  centerInVisibleMap(point);
+  map.setCenter(point, true);
 }
 function showUserLocation(point, heading) {
   if (Number.isFinite(heading)) updateLocationHeading(heading);
@@ -657,7 +638,7 @@ $('#locate').onclick = () => {
   if (!navigator.geolocation) { notify('当前浏览器不支持定位'); return; }
   if (!window.isSecureContext) { notify('定位需要 HTTPS 或 localhost'); return; }
   enableLocationOrientation();
-  if (locationWatch !== null) { if (lastUserLocation) centerInVisibleMap(lastUserLocation, 17); return; }
+  if (locationWatch !== null) { if (lastUserLocation) map.setZoomAndCenter(17, lastUserLocation); return; }
   locationRequest++;
   let centerNext = true;
   locationWatch = navigator.geolocation.watchPosition(async position => {
@@ -670,7 +651,7 @@ $('#locate').onclick = () => {
       const point = [lng, lat];
       lastUserLocation = point;
       showUserLocation(point, heading);
-      if (centerNext) { centerInVisibleMap(point, 17); centerNext = false; }
+      if (centerNext) { map.setZoomAndCenter(17, point); centerNext = false; }
     } catch { notify('定位坐标转换失败，请重试'); }
   }, error => {
     if (locationWatch !== null) navigator.geolocation.clearWatch(locationWatch);
@@ -737,8 +718,7 @@ function centerOnInitialLocation() {
   }, cancel, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') enableLocationOrientation();
 }
-async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 11, center: SHANGHAI_CENTER, viewMode: '2D', mapStyle: `amap://styles/${mapStyle}`, resizeEnable: true, doubleClickZoom: true }); map.on('dragstart', () => { visibleMapFocus = null; });
-  centerOnInitialLocation();
+async function start() { try { const r = await fetch('/api/amap-config'); if (!r.ok) throw new Error('服务端未读到 AMAP_KEY，请检查项目根目录 .env'); const { key } = await r.json(); AMap = await loadAMap(key); map = new AMap.Map('map', { zoom: 11, center: SHANGHAI_CENTER, viewMode: '2D', mapStyle: `amap://styles/${mapStyle}`, resizeEnable: true, doubleClickZoom: true }); centerOnInitialLocation();
   let mapClickTimer = null;
   const cancelMapClick = () => { clearTimeout(mapClickTimer); mapClickTimer = null; };
   map.on('dblclick', cancelMapClick);
