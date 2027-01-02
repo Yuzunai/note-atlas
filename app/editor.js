@@ -191,6 +191,7 @@ export function initEditor(render, setColor) {
 
   function setMode(newMode) {
     if (!state.user && newMode !== 'point') return;
+    cancelMapClick();
     mode = newMode;
     vertices = [];
     removePreview();
@@ -199,7 +200,10 @@ export function initEditor(render, setColor) {
       .forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
     const drawing = mode !== 'point';
     $('#drawbar').classList.toggle('hidden', !drawing);
-    if (map) render(false);
+    if (map) {
+      map.setStatus({ doubleClickZoom: !drawing });
+      render(false);
+    }
     $('#hint').textContent = state.user
       ? mode === 'point'
         ? '点击地图放置点位；可自定义显示文字、颜色和备注。'
@@ -295,18 +299,20 @@ export function initEditor(render, setColor) {
   }
 
   function bindMapClicks() {
-    // 延迟单击动作，给高德的双击缩放事件留出取消标注的机会。
+    // 仅地点模式需要等待双击缩放，绘制时每次点击都立即落点。
     map.on('dblclick', cancelMapClick);
     map.on('zoomstart', cancelMapClick);
     map.on('click', e => {
       cancelMapClick();
       if (overlayGesture) return;
       if (!state.user || !$('#modal').classList.contains('hidden')) return;
+      if (mode !== 'point') {
+        addDrawingVertex(e);
+        return;
+      }
       mapClickTimer = setTimeout(() => {
         mapClickTimer = null;
-        if (!state.user || !$('#modal').classList.contains('hidden')) return;
-        if (mode === 'point') placePoint(e);
-        else addDrawingVertex(e);
+        placePoint(e);
       }, 300);
     });
   }
