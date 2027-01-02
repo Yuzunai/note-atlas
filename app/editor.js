@@ -18,6 +18,7 @@ export function initEditor(render, setColor) {
   // 个人标注通过列表下标打开，保存时按 ID 找回原标注。
   let draft = {};
   let editingBroadcast = null;
+  let outlinePreview = false;
 
   function showEditor() {
     if (!state.user) return;
@@ -38,6 +39,7 @@ export function initEditor(render, setColor) {
   function openEditor(index) {
     if (!state.user || mode === 'outline') return;
     editingBroadcast = null;
+    outlinePreview = false;
     editing = index;
     draft = { ...state.items[index] };
     showEditor();
@@ -46,6 +48,7 @@ export function initEditor(render, setColor) {
   function openBroadcastEditor(item) {
     if (state.user?.role !== 'admin' || mode === 'outline') return;
     editingBroadcast = item.id;
+    outlinePreview = false;
     editing = -1;
     draft = { ...item };
     showEditor();
@@ -61,6 +64,7 @@ export function initEditor(render, setColor) {
       : state.broadcasts.filter(annotation => annotation.id !== id);
     await apiRequest('/api/broadcast', 'PUT', { annotations });
     state.broadcasts = annotations;
+    outlinePreview = false;
     editingBroadcast = null;
     $('#modal').classList.add('hidden');
     render(false);
@@ -153,6 +157,7 @@ export function initEditor(render, setColor) {
         return;
       }
       draft.latlng = points;
+      outlinePreview = true;
       returnToEditor();
       return;
     }
@@ -255,6 +260,7 @@ export function initEditor(render, setColor) {
       if (index < 0) return;
       state.items[index] = next;
     } else state.items.push(next);
+    outlinePreview = false;
     editing = -1;
     draft = {};
     $('#modal').classList.add('hidden');
@@ -273,6 +279,7 @@ export function initEditor(render, setColor) {
     }
     if (!state.user || editing < 0) return;
     state.items.splice(editing, 1);
+    outlinePreview = false;
     editing = -1;
     draft = {};
     $('#modal').classList.add('hidden');
@@ -280,7 +287,10 @@ export function initEditor(render, setColor) {
   };
 
   function closeEditor() {
+    const restorePreview = outlinePreview;
+    outlinePreview = false;
     if (mode === 'outline') setMode('point');
+    else if (restorePreview) render(false);
     editingBroadcast = null;
     editing = -1;
     draft = {};
@@ -343,6 +353,10 @@ export function initEditor(render, setColor) {
     refreshPreviewColor,
     bindMapClicks,
     setOverlayGesture,
+    annotationPreview: (item, broadcast) =>
+      outlinePreview && item.id === draft.id && broadcast === Boolean(editingBroadcast)
+        ? { ...item, latlng: draft.latlng }
+        : item,
     isEditingOutline: (item, broadcast) =>
       mode === 'outline' && item.id === draft.id && broadcast === Boolean(editingBroadcast),
     get mode() {
