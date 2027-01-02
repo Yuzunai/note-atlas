@@ -10,8 +10,9 @@ import { selectedColor } from './palette.js';
 import { hasNestedArea, pointInsideArea } from './geometry.js';
 import { beginInteraction, whenInteractionIdle } from './interaction.js';
 import { createUndoHistory, bindUndoShortcut } from './undo-history.js';
+import { labelsVisible, labelFocusZoom } from './label-zoom.js';
 
-export function initEditor(render, setColor) {
+export function initEditor(render, setColor, focusMap) {
   let mode = 'point',
     editing = -1,
     vertices = [];
@@ -156,6 +157,13 @@ export function initEditor(render, setColor) {
   const handledMapClicks = new WeakSet();
   let lastDrawingClick = null;
 
+  function ensureLabelVisible(event) {
+    if (labelsVisible(map, mode)) return true;
+    focusMap([event.lnglat.getLng(), event.lnglat.getLat()], labelFocusZoom(map, mode));
+    status('已放大地图，请再次点击进行标注');
+    return false;
+  }
+
   function addDrawingVertex(event) {
     if (mode === 'outline') return true;
     if (!state.user || mode === 'point' || !event.lnglat || !$('#modal').classList.contains('hidden')) {
@@ -166,6 +174,7 @@ export function initEditor(render, setColor) {
       if (handledMapClicks.has(original)) return true;
       handledMapClicks.add(original);
     }
+    if (!ensureLabelVisible(event)) return true;
     const lat = event.lnglat.getLat(),
       lng = event.lnglat.getLng();
     // 同一点击可能同时触发覆盖物与地图回调，一个顶点只记录一次。
@@ -183,6 +192,7 @@ export function initEditor(render, setColor) {
 
   function placePoint(event) {
     if (!state.user || !event.lnglat || !$('#modal').classList.contains('hidden')) return;
+    if (!ensureLabelVisible(event)) return;
     editingBroadcast = null;
     draft = {
       id: newId(),

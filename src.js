@@ -21,7 +21,7 @@ $('#app').innerHTML = layout;
 // 各模块在这里连接。事件触发时才需要访问其他模块的最新状态。
 const avatar = initAvatar();
 const { drawer, setDrawerState } = initDrawer();
-const editor = initEditor(render, color => palette.setColor(color));
+const editor = initEditor(render, color => palette.setColor(color), (point, zoom) => mapLocation.focusMap(point, zoom));
 const palette = initPalette(editor.refreshPreviewColor);
 const sync = initSync(render, palette, migrateCoordinates);
 const mapLocation = initLocation(drawer, avatar.attachLocationAvatar);

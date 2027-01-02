@@ -6,10 +6,11 @@ import { pointZoom, pointZoomForView } from './point-zoom.js';
 import { pointInsideArea } from './geometry.js';
 import { polygonLabelPosition } from './label-position.js';
 import { trackOverlayDrag } from './interaction.js';
+import { labelsVisible, labelZoom } from './label-zoom.js';
 
 const zoomLevels = {
-  area: { label: 12, fraction: 1 / 2 },
-  building: { label: 15, fraction: 1 / 3 },
+  area: { label: labelZoom.area, fraction: 1 / 2 },
+  building: { label: labelZoom.building, fraction: 1 / 3 },
   point: pointZoom,
 };
 
@@ -22,7 +23,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
   let personal = [];
   let broadcasts = [];
   const labels = { area: [], building: [], point: [] };
-  let previousZoom;
+  const labelVisibility = {};
   let pointsVisible;
   let pressTimer;
   let editedByGesture = false;
@@ -107,16 +108,16 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
         pointsVisible = visible;
       }
     }
-    for (const [type, { label: minimum }] of Object.entries(zoomLevels)) {
-      const visible = zoom >= minimum;
-      if (previousZoom !== undefined && visible === (previousZoom >= minimum)) continue;
+    for (const type of Object.keys(zoomLevels)) {
+      const visible = labelsVisible(map, type);
+      if (labelVisibility[type] === visible) continue;
       for (const label of labels[type]) {
         if (type === 'point') label.node.classList.toggle('pin-dot', !visible || label.hideLabel);
         else if (visible) label.show();
         else label.hide();
       }
+      labelVisibility[type] = visible;
     }
-    previousZoom = zoom;
   }
 
   function createMarker(item, index, broadcast, open) {
@@ -259,7 +260,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     personal = buildLayer(state.items, false);
     if (broadcasts.length) map.add(broadcasts);
     if (personal.length) map.add(personal);
-    previousZoom = undefined;
+    for (const type of Object.keys(labelVisibility)) delete labelVisibility[type];
     pointsVisible = undefined;
     updateLabels();
   }
