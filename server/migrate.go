@@ -131,6 +131,9 @@ func migrate(args []string) error {
 			return err
 		}
 	}
+	if err = rebuildAnnotationIndex(dst); err != nil {
+		return err
+	}
 	if err = dst.Commit(); err != nil {
 		return err
 	}

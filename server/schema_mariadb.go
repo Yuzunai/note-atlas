@@ -38,6 +38,12 @@ func initializeMariaDBSchema(database *sql.DB) error {
 			id TINYINT PRIMARY KEY, annotations_json LONGTEXT NOT NULL,
 			updated_at BIGINT NOT NULL DEFAULT 0, updated_by VARCHAR(64) NOT NULL DEFAULT ''
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+		`CREATE TABLE IF NOT EXISTS annotation_list (
+			owner VARCHAR(64) NOT NULL, position INT NOT NULL, annotation_id LONGBLOB NOT NULL,
+			title LONGTEXT NOT NULL, note LONGTEXT NOT NULL, color LONGTEXT NOT NULL, kind LONGTEXT NOT NULL,
+			search_text LONGBLOB NOT NULL, PRIMARY KEY(owner,position),
+			INDEX annotation_owner_id (owner,annotation_id(128))
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 		`CREATE TABLE IF NOT EXISTS migration_state (
 			migration_key VARCHAR(100) PRIMARY KEY, completed_at BIGINT NOT NULL
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,

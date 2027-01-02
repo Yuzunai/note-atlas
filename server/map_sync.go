@@ -96,12 +96,6 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 		writeJSON(w, 400, map[string]string{"error": "标注数据格式不正确"})
 		return
 	}
-	var previous int64
-	_ = db.QueryRow("SELECT updated_at FROM user_maps WHERE deleted_at=0 AND user_id=?", current.ID).Scan(&previous)
-	updated := time.Now().UnixMilli()
-	if updated <= previous {
-		updated = previous + 1
-	}
 	query := `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at,deleted_at=0`
 	if dbDriver == "mysql" {
 		query = `INSERT INTO user_maps(user_id,annotations_json,updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at),deleted_at=0`
@@ -113,7 +107,13 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 	}
 	defer tx.Rollback()
 	var oldRaw string
-	err = tx.QueryRow("SELECT annotations_json FROM user_maps WHERE user_id=? AND deleted_at=0", current.ID).Scan(&oldRaw)
+	var previous int64
+	oldQuery := "SELECT annotations_json,updated_at FROM user_maps WHERE user_id=? AND deleted_at=0"
+	if dbDriver == "mysql" {
+		oldQuery += " FOR UPDATE"
+	}
+	err = tx.QueryRow(oldQuery, current.ID).Scan(&oldRaw, &previous)
+	updated := max(time.Now().UnixMilli(), previous+1)
 	if err != nil && err != sql.ErrNoRows {
 		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
 		return
@@ -152,6 +152,10 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 				if updated <= publicTime {
 					updated = publicTime + 1
 				}
+				if err = updateAnnotationIndex(tx, broadcastOwner, public, kept); err != nil {
+					writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
+					return
+				}
 				if _, err = tx.Exec("UPDATE broadcast_maps SET annotations_json=?,updated_at=? WHERE id=1 AND deleted_at=0", string(bytes), updated); err != nil {
 					writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
 					return
@@ -163,7 +167,10 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
 		return
 	}
-	if err = tx.Commit(); err != nil {
+	if err = updateAnnotationIndex(tx, current.ID, old, req.Annotations); err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
 		return
 	}

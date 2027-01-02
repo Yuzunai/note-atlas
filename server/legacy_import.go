@@ -100,6 +100,9 @@ func importSQLiteOnce(database *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	if err = rebuildAnnotationIndex(tx); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}

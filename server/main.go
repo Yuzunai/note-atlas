@@ -34,6 +34,9 @@ func RunMain() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	if err := initializeAnnotationIndex(db); err != nil {
+		log.Fatal(err)
+	}
 	initRedis()
 	port := envOr("PORT", "8080")
 	mux := http.NewServeMux()
@@ -76,6 +79,15 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"broadcastAnnotations": annotations, "broadcastUpdatedAt": updatedAt})
+		return
+	}
+	if r.URL.Path == "/api/annotations" && r.Method == http.MethodGet {
+		current, err := authenticatedUser(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		readAnnotationList(w, r, current)
 		return
 	}
 	if r.URL.Path == "/api/broadcast" && r.Method == http.MethodPut {

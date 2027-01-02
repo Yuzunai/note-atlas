@@ -32,6 +32,12 @@ func initializeSQLiteSchema(database *sql.DB) error {
 		id INTEGER PRIMARY KEY, annotations_json TEXT NOT NULL DEFAULT '[]',
 		updated_at INTEGER NOT NULL DEFAULT 0, updated_by TEXT NOT NULL DEFAULT ''
 	);
+	CREATE TABLE IF NOT EXISTS annotation_list (
+		owner TEXT NOT NULL, position INTEGER NOT NULL, annotation_id TEXT NOT NULL,
+		title TEXT NOT NULL, note TEXT NOT NULL, color TEXT NOT NULL, kind TEXT NOT NULL,
+		search_text TEXT NOT NULL, PRIMARY KEY(owner,position)
+	);
+	CREATE INDEX IF NOT EXISTS annotation_owner_id ON annotation_list(owner,annotation_id);
 	CREATE TABLE IF NOT EXISTS migration_state (
 		migration_key TEXT PRIMARY KEY, completed_at INTEGER NOT NULL
 	);`)

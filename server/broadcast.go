@@ -68,10 +68,25 @@ func writeBroadcastAnnotations(w http.ResponseWriter, r *http.Request, current u
 			ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),
 			updated_at=GREATEST(updated_at+1,VALUES(updated_at)),updated_by=VALUES(updated_by),deleted_at=0`
 	}
-	_, err = db.Exec(query, string(raw), time.Now().UnixMilli(), current.ID)
+	err = saveBroadcast(query, string(raw), current.ID, request.Annotations)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": "保存广播标注失败"})
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func saveBroadcast(query, raw, userID string, items []json.RawMessage) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(query, raw, time.Now().UnixMilli(), userID); err != nil {
+		return err
+	}
+	if err = updateAnnotationIndex(tx, broadcastOwner, nil, items); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
