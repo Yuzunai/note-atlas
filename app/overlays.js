@@ -6,7 +6,7 @@ import { itemColor } from './palette.js';
 const zoomLevels = {
   area: { label: 12, fraction: 1 / 2 },
   building: { label: 15, fraction: 1 / 3 },
-  point: { label: 17, focus: 18 },
+  point: { maxSpanMeters: 600, label: 17, focus: 18 },
 };
 
 // 标注保存为 [纬度, 经度]，只有传给高德时才交换顺序。
@@ -19,6 +19,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
   let broadcasts = [];
   const labels = { area: [], building: [], point: [] };
   let previousZoom;
+  let pointsVisible;
   let pressTimer;
   let editedByGesture = false;
   let focusedByGesture = false;
@@ -89,11 +90,24 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
 
   function updateLabels() {
     const zoom = map.getZoom();
+    if (labels.point.length) {
+      const { width, height } = map.getContainer().getBoundingClientRect();
+      const span = Math.max(width, height) * map.getResolution();
+      // 大屏在最高级别仍可能覆盖较大范围，此时也要能查看地点。
+      const visible = zoom >= map.getZooms()[1] || span <= zoomLevels.point.maxSpanMeters;
+      if (pointsVisible !== visible) {
+        for (const { marker } of labels.point) {
+          if (visible) marker.show();
+          else marker.hide();
+        }
+        pointsVisible = visible;
+      }
+    }
     for (const [type, { label: minimum }] of Object.entries(zoomLevels)) {
       const visible = zoom >= minimum;
       if (previousZoom !== undefined && visible === (previousZoom >= minimum)) continue;
       for (const label of labels[type]) {
-        if (type === 'point') label.classList.toggle('pin-dot', !visible);
+        if (type === 'point') label.node.classList.toggle('pin-dot', !visible);
         else if (visible) label.show();
         else label.hide();
       }
@@ -111,7 +125,6 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     node.style.setProperty('--pin-color', itemColor(item));
     node.textContent = itemTitle(item);
     node.title = node.textContent;
-    labels.point.push(node);
     const canMove = Boolean(open);
     const marker = new AMap.Marker({
       position: toMapPoint(item.latlng),
@@ -121,6 +134,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       zIndex: broadcast ? 130 : 120,
       draggable: canMove && editor.mode === 'point',
     });
+    labels.point.push({ marker, node });
     const getFocus = () => {
       const target = zoomLevels.point.focus;
       if (editor.mode === 'point' && map.getZoom() < target) {
@@ -209,6 +223,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     if (broadcasts.length) map.add(broadcasts);
     if (personal.length) map.add(personal);
     previousZoom = undefined;
+    pointsVisible = undefined;
     updateLabels();
   }
 

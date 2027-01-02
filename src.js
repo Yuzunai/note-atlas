@@ -49,6 +49,10 @@ async function start() {
   try {
     await createMap(mapStyle);
     map.on('zoomchange', updateLabels);
+    map.on('zoomend', updateLabels);
+    map.on('moveend', updateLabels);
+    const viewportObserver = new ResizeObserver(updateLabels);
+    viewportObserver.observe(map.getContainer());
     bindGestures();
     mapLocation.centerOnInitialLocation();
     editor.bindMapClicks();
