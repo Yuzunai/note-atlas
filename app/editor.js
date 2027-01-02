@@ -9,7 +9,7 @@ import { newId, kindLabel } from './annotations.js';
 import { selectedColor } from './palette.js';
 import { hasNestedArea } from './geometry.js';
 
-export function initEditor(render, setColor, focusAnnotation) {
+export function initEditor(render, setColor) {
   let mode = 'point',
     editing = -1,
     vertices = [];
@@ -219,7 +219,6 @@ export function initEditor(render, setColor, focusAnnotation) {
     $('#modal').classList.add('hidden');
     setMode('outline');
     outline.start(draft);
-    focusAnnotation(draft);
   };
 
   function returnToEditor() {
