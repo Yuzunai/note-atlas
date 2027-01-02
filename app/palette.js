@@ -288,5 +288,8 @@ export function initPalette(onColorChange) {
     queueColorSettings();
   };
 
-  return { setColor, resetColors, restoreColorSettings, acceptRemoteColors, saveColorSettings };
+  return {
+    setColor, resetColors, restoreColorSettings, acceptRemoteColors, saveColorSettings,
+    get colorUpdatedAt() { return colorUpdatedAt; },
+  };
 }

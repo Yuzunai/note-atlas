@@ -8,40 +8,57 @@ import (
 	"time"
 )
 
-func readBroadcastAnnotations() ([]json.RawMessage, int64, string, error) {
-	var raw, updatedBy string
+func addBroadcast(response map[string]any, known int64) error {
 	var updatedAt int64
 	if redisClient != nil {
-		err := db.QueryRow("SELECT updated_at,updated_by FROM broadcast_maps WHERE deleted_at=0 AND id=1").Scan(&updatedAt, &updatedBy)
+		err := db.QueryRow("SELECT updated_at FROM broadcast_maps WHERE deleted_at=0 AND id=1").Scan(&updatedAt)
 		if errors.Is(err, sql.ErrNoRows) {
-			return []json.RawMessage{}, 0, "", nil
+			response["broadcastUpdatedAt"] = int64(0)
+			if known != 0 {
+				response["broadcastAnnotations"] = []json.RawMessage{}
+			}
+			return nil
 		}
 		if err != nil {
-			return nil, 0, "", err
+			return err
+		}
+		if updatedAt == known {
+			response["broadcastUpdatedAt"] = updatedAt
+			return nil
 		}
 		if annotations := cachedBroadcast(updatedAt); annotations != nil {
-			return annotations, updatedAt, updatedBy, nil
+			response["broadcastUpdatedAt"] = updatedAt
+			response["broadcastAnnotations"] = annotations
+			return nil
 		}
 	}
-	err := db.QueryRow("SELECT annotations_json,updated_at,updated_by FROM broadcast_maps WHERE deleted_at=0 AND id=1").Scan(&raw, &updatedAt, &updatedBy)
+	var raw sql.NullString
+	err := db.QueryRow(`SELECT updated_at,CASE WHEN updated_at<>? THEN annotations_json END
+		FROM broadcast_maps WHERE deleted_at=0 AND id=1`, known).Scan(&updatedAt, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return []json.RawMessage{}, 0, "", nil
+		updatedAt = 0
+	} else if err != nil {
+		return err
 	}
-	if err != nil {
-		return nil, 0, "", err
+	response["broadcastUpdatedAt"] = updatedAt
+	if known == updatedAt {
+		return nil
 	}
-	var annotations []json.RawMessage
-	if err = json.Unmarshal([]byte(raw), &annotations); err != nil {
-		return nil, 0, "", err
+	annotations := []json.RawMessage{}
+	if raw.Valid {
+		if err = json.Unmarshal([]byte(raw.String), &annotations); err != nil {
+			return err
+		}
+		if annotations == nil {
+			annotations = []json.RawMessage{}
+		}
+		if redisClient != nil {
+			// 回填使用与标注同一次查询的版本，避免并发写入时混用版本。
+			cacheBroadcast(updatedAt, raw.String)
+		}
 	}
-	if annotations == nil {
-		annotations = []json.RawMessage{}
-	}
-	if redisClient != nil {
-		// 回填使用与标注同一次查询的版本，避免并发写入时混用版本。
-		cacheBroadcast(updatedAt, raw)
-	}
-	return annotations, updatedAt, updatedBy, nil
+	response["broadcastAnnotations"] = annotations
+	return nil
 }
 
 // 广播以整份标注列表为单位替换。

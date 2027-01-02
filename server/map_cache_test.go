@@ -80,7 +80,7 @@ func TestBroadcastCache(t *testing.T) {
 	}
 	checkPublic(`[{"id":"shared"}]`, version+1)
 	w := httptest.NewRecorder()
-	readMap(w, admin)
+	readMap(w, admin, nil)
 	var response mapResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != 200 ||
 		len(response.Annotations) != 2 || len(response.BroadcastAnnotations) != 1 {

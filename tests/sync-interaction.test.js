@@ -42,6 +42,7 @@ test('拖动期间忽略迟到的拉取，松手后才同步本地修改', async
   state.items = [{ id: 'p', latlng: [1, 2] }];
   const pendingPoll = poll();
   const finish = beginInteraction();
+  assert.equal(requests[0].url, '/api/sync?updatedAt=0&broadcastUpdatedAt=0&colorUpdatedAt=0');
   requests.shift().resolve(Response.json({ updatedAt: 10, annotations: [{ id: 'p', latlng: [8, 9] }] }));
   await pendingPoll;
   assert.equal(renders, 0);

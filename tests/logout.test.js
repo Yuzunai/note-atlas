@@ -37,7 +37,7 @@ test('退出后只保留广播，迟到的同步响应不能恢复个人标注�
   };
   globalThis.setInterval = callback => { poll = callback; };
   globalThis.fetch = async url => {
-    if (url === '/api/sync') return pending;
+    if (url.startsWith('/api/sync?')) return pending;
     assert.equal(url, '/api/auth/logout');
     return Response.json({ ok: true });
   };

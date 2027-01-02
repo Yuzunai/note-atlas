@@ -60,7 +60,10 @@ export function initSync(render, palette, migrateCoordinates) {
       if (sentVersion === syncVersion) $('#sync span').textContent = '已同步';
       // 写入期间开始的拖动或后续编辑不能被广播重绘打断。
       if (interactionState().revision !== interaction || sentVersion !== syncVersion) return;
-      const publicResult = await apiRequest('/api/public-map', 'GET', undefined, '');
+      const publicUrl = lastBroadcastUpdate
+        ? `/api/public-map?broadcastUpdatedAt=${lastBroadcastUpdate}`
+        : '/api/public-map';
+      const publicResult = await apiRequest(publicUrl, 'GET', undefined, '');
       if (session !== sessionVersion) return;
       if (interactionState().revision !== interaction || sentVersion !== syncVersion) return;
       if ((publicResult.broadcastUpdatedAt || 0) > lastBroadcastUpdate) {
@@ -178,7 +181,12 @@ export function initSync(render, palette, migrateCoordinates) {
     const version = syncVersion;
     palette.saveColorSettings();
     try {
-      const remote = await apiRequest('/api/sync');
+      const versions = new URLSearchParams({
+        updatedAt: lastRemoteUpdate,
+        broadcastUpdatedAt: lastBroadcastUpdate,
+        colorUpdatedAt: palette.colorUpdatedAt ?? 0,
+      });
+      const remote = await apiRequest(`/api/sync?${versions}`);
       if (session !== sessionVersion) return;
       if (interactionState().revision !== interaction || version !== syncVersion || syncBusy) {
         pollDeferred = true;

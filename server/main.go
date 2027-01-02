@@ -73,12 +73,12 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/public-map" && r.Method == http.MethodGet {
-		annotations, updatedAt, _, err := readBroadcastAnnotations()
-		if err != nil {
+		response := map[string]any{}
+		if err := addBroadcast(response, knownVersion(r.URL.Query(), "broadcastUpdatedAt")); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "读取公开标注失败"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"broadcastAnnotations": annotations, "broadcastUpdatedAt": updatedAt})
+		writeJSON(w, http.StatusOK, response)
 		return
 	}
 	if r.URL.Path == "/api/annotations" && r.Method == http.MethodGet {
@@ -153,7 +153,7 @@ func handleAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		case "/api/sync":
 			if r.Method == http.MethodGet {
-				readMap(w, current)
+				readMap(w, current, r.URL.Query())
 				return
 			}
 			if r.Method == http.MethodPut {

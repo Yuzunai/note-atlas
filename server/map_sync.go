@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -12,54 +14,54 @@ type mapRequest struct {
 	Annotations []json.RawMessage `json:"annotations"`
 }
 
-type mapResponse struct {
-	Annotations          []json.RawMessage `json:"annotations"`
-	UpdatedAt            int64             `json:"updatedAt"`
-	BroadcastAnnotations []json.RawMessage `json:"broadcastAnnotations"`
-	BroadcastUpdatedAt   int64             `json:"broadcastUpdatedAt"`
-	ColorSettings        *colorSettings    `json:"colorSettings"`
-	ColorUpdatedAt       int64             `json:"colorUpdatedAt"`
+// 缺少版本时返回完整快照，兼容首次加载和旧客户端。
+func knownVersion(params url.Values, key string) int64 {
+	version, err := strconv.ParseInt(params.Get(key), 10, 64)
+	if err != nil || version < 0 {
+		return -1
+	}
+	return version
 }
 
-func readMap(w http.ResponseWriter, current user) {
-	var raw string
-	var updated int64
-	err := db.QueryRow("SELECT annotations_json,updated_at FROM user_maps WHERE deleted_at=0 AND user_id=?", current.ID).Scan(&raw, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		raw = "[]"
-		updated = 0
-	} else if err != nil {
+func readMap(w http.ResponseWriter, current user, params url.Values) {
+	personal := knownVersion(params, "updatedAt")
+	colors := knownVersion(params, "colorUpdatedAt")
+	var raw, settingsRaw sql.NullString
+	var updated, colorUpdated int64
+	err := db.QueryRow(`SELECT updated_at,color_updated_at,
+		CASE WHEN updated_at<>? THEN annotations_json END,
+		CASE WHEN color_updated_at<>? THEN color_settings END
+		FROM user_maps WHERE deleted_at=0 AND user_id=?`, personal, colors, current.ID).
+		Scan(&updated, &colorUpdated, &raw, &settingsRaw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, 500, map[string]string{"error": "读取账号标注失败"})
 		return
 	}
-	var annotations []json.RawMessage
-	if err = json.Unmarshal([]byte(raw), &annotations); err != nil {
-		writeJSON(w, 500, map[string]string{"error": "账号标注数据无法读取"})
-		return
+	response := map[string]any{"updatedAt": updated, "colorUpdatedAt": colorUpdated}
+	if personal != updated {
+		annotations := []json.RawMessage{}
+		if raw.Valid && json.Unmarshal([]byte(raw.String), &annotations) != nil {
+			writeJSON(w, 500, map[string]string{"error": "账号标注数据无法读取"})
+			return
+		}
+		if annotations == nil {
+			annotations = []json.RawMessage{}
+		}
+		response["annotations"] = annotations
 	}
-	if annotations == nil {
-		annotations = []json.RawMessage{}
-	}
-	broadcast, broadcastUpdated, _, broadcastErr := readBroadcastAnnotations()
-	if broadcastErr != nil {
-		writeJSON(w, 500, map[string]string{"error": "读取广播标注失败"})
-		return
-	}
-	var settingsRaw sql.NullString
-	var colorUpdated int64
-	err = db.QueryRow("SELECT color_settings,color_updated_at FROM user_maps WHERE user_id=? AND deleted_at=0", current.ID).Scan(&settingsRaw, &colorUpdated)
-	if err != nil && err != sql.ErrNoRows {
-		writeJSON(w, 500, map[string]string{"error": "读取颜色设置失败"})
-		return
-	}
-	var settings *colorSettings
-	if settingsRaw.Valid {
-		if err = json.Unmarshal([]byte(settingsRaw.String), &settings); err != nil {
+	if colors != colorUpdated {
+		var settings *colorSettings
+		if settingsRaw.Valid && json.Unmarshal([]byte(settingsRaw.String), &settings) != nil {
 			writeJSON(w, 500, map[string]string{"error": "读取颜色设置失败"})
 			return
 		}
+		response["colorSettings"] = settings
 	}
-	writeJSON(w, http.StatusOK, mapResponse{Annotations: annotations, UpdatedAt: updated, BroadcastAnnotations: broadcast, BroadcastUpdatedAt: broadcastUpdated, ColorSettings: settings, ColorUpdatedAt: colorUpdated})
+	if err = addBroadcast(response, knownVersion(params, "broadcastUpdatedAt")); err != nil {
+		writeJSON(w, 500, map[string]string{"error": "读取广播标注失败"})
+		return
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func annotationID(raw json.RawMessage) string {
