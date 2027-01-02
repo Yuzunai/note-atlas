@@ -43,7 +43,7 @@ func TestChangePasswordRevokesSessions(t *testing.T) {
 	}
 	request := func(body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/api/auth/password", strings.NewReader(body))
-		r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+		r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token.access})
 		w := httptest.NewRecorder()
 		changePassword(w, r)
 		return w

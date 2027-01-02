@@ -102,7 +102,7 @@ func register(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "注册成功但登录失败，请重新登录"})
 		return
 	}
-	setSessionCookie(w, r, result)
+	setCredentials(w, r, result)
 	writeJSON(w, http.StatusCreated, authResponse{User: user{ID: id, Username: name, Role: "user"}})
 }
 
@@ -151,7 +151,7 @@ func login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "登录失败，请稍后重试"})
 		return
 	}
-	setSessionCookie(w, r, token)
+	setCredentials(w, r, token)
 	writeJSON(w, http.StatusOK, authResponse{User: found})
 }
 
@@ -222,6 +222,7 @@ func changePassword(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "修改密码失败"})
 		return
 	}
+	evictUserRefresh(current.ID)
 	clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

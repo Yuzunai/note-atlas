@@ -50,6 +50,11 @@ func initializeMariaDBSchema(database *sql.DB) error {
 	if err := ensureMariaDBColumn(database, "admin_sessions", "user_id", "VARCHAR(64) NULL AFTER token_hash"); err != nil {
 		return err
 	}
+	for _, table := range []string{"sessions", "admin_sessions"} {
+		if err := ensureMariaDBColumn(database, table, "refresh_hash", "CHAR(64) NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	for _, table := range []string{"users", "sessions", "admin_sessions", "invite_codes", "user_maps", "broadcast_maps"} {
 		if err := ensureMariaDBColumn(database, table, "deleted_at", "BIGINT NOT NULL DEFAULT 0"); err != nil {
 			return err

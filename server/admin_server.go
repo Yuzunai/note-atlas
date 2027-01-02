@@ -26,7 +26,7 @@ func handleAdminServer(w http.ResponseWriter, r *http.Request) {
 			refreshAdminSession(w, r)
 			return
 		case "/api/admin/auth/logout":
-			logoutAdmin(w, r)
+			logout(w, r)
 			return
 		}
 	}

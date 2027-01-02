@@ -35,6 +35,7 @@ func RunIdentity() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	initRedis()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthCheck)
 	mux.HandleFunc("/internal/public-key", func(w http.ResponseWriter, r *http.Request) {
@@ -47,11 +48,6 @@ func RunIdentity() {
 		_, _ = w.Write(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: raw}))
 	})
 	mux.HandleFunc("/internal/session", func(w http.ResponseWriter, r *http.Request) {
-		token, ok := requestSessionToken(r)
-		if !ok || !verifyIdentityToken(token) {
-			writeJSON(w, 401, map[string]string{"error": "登录已失效"})
-			return
-		}
 		current, err := authenticatedUser(r)
 		if err != nil {
 			writeError(w, err)

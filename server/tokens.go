@@ -100,6 +100,10 @@ func signSession(id, name, role string) (string, error) {
 
 // 先验证令牌签名和有效期，账号禁用与退出状态由会话查询确认。
 func verifyIdentityToken(token string) bool {
+	return validIdentityTokenUntil(token, time.Now())
+}
+
+func validIdentityTokenUntil(token string, until time.Time) bool {
 	publicKeyMu.Lock()
 	key := cachedPublicKey
 	if identityMode && signingKey != nil {
@@ -165,7 +169,7 @@ func verifyIdentityToken(token string) bool {
 		return false
 	}
 	var claims tokenClaims
-	if json.Unmarshal(payload, &claims) != nil || claims.Subject == "" || claims.Expires <= time.Now().Unix() {
+	if json.Unmarshal(payload, &claims) != nil || claims.Subject == "" || claims.Expires <= until.Unix() {
 		return false
 	}
 	// 旧会话在原有效期内仍可使用，签发方和受众必须成对匹配。

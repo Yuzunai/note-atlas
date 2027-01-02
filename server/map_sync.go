@@ -128,7 +128,12 @@ func writeMap(w http.ResponseWriter, r *http.Request, current user) {
 	if current.Role == "admin" && len(removed) > 0 {
 		var publicRaw string
 		var publicTime int64
-		err = tx.QueryRow("SELECT annotations_json,updated_at FROM broadcast_maps WHERE id=1 AND deleted_at=0").Scan(&publicRaw, &publicTime)
+		// 锁定广播行，确保删除使用的版本和标注与随后更新的记录一致。
+		publicQuery := "SELECT annotations_json,updated_at FROM broadcast_maps WHERE id=1 AND deleted_at=0"
+		if dbDriver == "mysql" {
+			publicQuery += " FOR UPDATE"
+		}
+		err = tx.QueryRow(publicQuery).Scan(&publicRaw, &publicTime)
 		if err != nil && err != sql.ErrNoRows {
 			writeJSON(w, 500, map[string]string{"error": "同步保存失败"})
 			return

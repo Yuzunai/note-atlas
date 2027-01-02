@@ -27,6 +27,8 @@ Open the main application at http://localhost:8000 and the admin interface at ht
 
 Set `ADMIN_PASSWORD` in `.env` for the top-level `admin` account. When left empty, the server generates a password and persists it in the identity volume. Retrieve it from the identity service logs on first creation. Regular registration requires an invitation code.
 
+Compose starts a private Redis cache for public broadcasts and refresh-token digests. Both services fall back to their databases when Redis is unavailable. See the [backend configuration](backend/README.md#redis).
+
 ## Identity and single sign-on
 
 The identity service owns accounts and issues RS256 tokens. Both applications share a session on the same hostname. For existing installations, follow the [identity migration guide](identity/README.md) before starting the upgraded services.

@@ -2,11 +2,9 @@ package noteatlas
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -118,7 +116,7 @@ func adminLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		sessionUserID = current.ID
 	}
-	var token string
+	var token credentials
 	var err error
 	if sessionUserID != nil {
 		token, err = createSession(current.ID)
@@ -129,39 +127,8 @@ func adminLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录失败，请稍后重试"})
 		return
 	}
-	setSessionCookie(w, r, token)
+	setCredentials(w, r, token)
 	writeJSON(w, http.StatusOK, authResponse{User: current})
-}
-
-func refreshAdminSession(w http.ResponseWriter, r *http.Request) {
-	current, err := authenticatedAdmin(r)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	token, _ := requestSessionToken(r)
-	hash := sha256.Sum256([]byte(token))
-	table := "sessions"
-	if current.Role == "superadmin" {
-		table = "admin_sessions"
-	}
-	if _, e := db.Exec("UPDATE "+table+" SET expires_at=? WHERE token_hash=? AND deleted_at=0", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:])); e != nil {
-		writeJSON(w, 500, map[string]string{"error": "刷新失败"})
-		return
-	}
-	setSessionCookie(w, r, token)
-	writeJSON(w, 200, authResponse{User: current})
-}
-
-func logoutAdmin(w http.ResponseWriter, r *http.Request) {
-	if token, ok := requestSessionToken(r); ok {
-		hash := sha256.Sum256([]byte(token))
-		for _, table := range []string{"sessions", "admin_sessions"} {
-			_, _ = db.Exec("UPDATE "+table+" SET deleted_at=1 WHERE token_hash=?", hex.EncodeToString(hash[:]))
-		}
-	}
-	clearSessionCookie(w, r)
-	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 // 普通管理员复用用户会话，虚拟顶级账号通过独立的后台会话表校验。
@@ -173,12 +140,11 @@ func authenticatedAdmin(r *http.Request) (user, *apiError) {
 		return current, nil
 	}
 	token, ok := requestSessionToken(r)
-	if !ok {
+	if !ok || !verifyIdentityToken(token) {
 		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
 	}
-	hash := sha256.Sum256([]byte(token))
 	var expires int64
-	err := db.QueryRow("SELECT expires_at FROM admin_sessions WHERE token_hash=? AND user_id IS NULL AND deleted_at=0", hex.EncodeToString(hash[:])).Scan(&expires)
+	err := db.QueryRow("SELECT expires_at FROM admin_sessions WHERE token_hash=? AND user_id IS NULL AND deleted_at=0", tokenDigest(token)).Scan(&expires)
 	if err != nil || expires <= time.Now().UnixMilli() {
 		return user{}, &apiError{http.StatusUnauthorized, "后台登录已失效，请重新登录"}
 	}

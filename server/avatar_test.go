@@ -51,14 +51,14 @@ func TestAvatarPersistsAcrossSessions(t *testing.T) {
 		handleAPI(res, req)
 		return res
 	}
-	if res := request(http.MethodPut, first, body); res.Code != 200 {
+	if res := request(http.MethodPut, first.access, body); res.Code != 200 {
 		t.Fatalf("save status %d", res.Code)
 	}
 	second, err := createSession("test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := request(http.MethodGet, second, nil)
+	res := request(http.MethodGet, second.access, nil)
 	var payload struct {
 		Avatar string `json:"avatar"`
 	}

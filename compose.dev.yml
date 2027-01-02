@@ -1,12 +1,21 @@
 # 独立的热更新开发环境，使用单独的网络和数据库目录。
 name: note-atlas-dev
 services:
+  # 缓存可由数据库重建，独立网络仅供身份服务和地图 API 使用。
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [cache]
+    restart: unless-stopped
+
   # 独立身份数据库与签名私钥仅挂载给身份服务。
   identity:
+    networks: [default, cache]
     container_name: note-atlas-dev-identity
     image: golang:1.27-alpine
     working_dir: /workspace/identity
     environment:
+      REDIS_ADDR: redis:6379
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PORT: "3003"
       DATABASE_DRIVER: sqlite
@@ -28,10 +37,12 @@ services:
       retries: 60
   # 监听 Go 源码变化并重新编译 API。
   api:
+    networks: [default, cache]
     container_name: note-atlas-dev-api
     image: golang:1.27-alpine
     working_dir: /workspace/backend
     environment:
+      REDIS_ADDR: redis:6379
       AMAP_KEY: ${AMAP_KEY:-}
       AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
       DB_USER: ${DB_USER:-note_atlas_app}
@@ -130,6 +141,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+networks:
+  cache:
+    internal: true
+
 volumes:
   # 管理员密码、Go 缓存和前端依赖使用独立持久卷。
   dev-identity:

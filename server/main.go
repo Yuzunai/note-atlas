@@ -34,6 +34,7 @@ func RunMain() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+	initRedis()
 	port := envOr("PORT", "8080")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthCheck)

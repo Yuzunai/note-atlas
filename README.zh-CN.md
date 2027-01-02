@@ -27,6 +27,8 @@ docker compose up -d --build
 
 在 `.env` 中设置顶级 `admin` 账号的 `ADMIN_PASSWORD`。留空时服务会生成密码并保存到身份服务卷，首次生成时可从 identity 服务日志获取。普通用户注册需要邀请码。
 
+Compose 自动启动内部 Redis，缓存公开广播和刷新令牌摘要。Redis 不可用时服务回退到数据库。详见[后端配置](backend/README.md#redis)。
+
 ## 身份服务与单点登录
 
 身份服务独立保存账号并签发 RS256 令牌。主应用和后台在同一主机名下共享会话。已有部署请先按[身份迁移说明](identity/README.md)导入账号。

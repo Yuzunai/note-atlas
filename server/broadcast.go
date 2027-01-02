@@ -11,6 +11,18 @@ import (
 func readBroadcastAnnotations() ([]json.RawMessage, int64, string, error) {
 	var raw, updatedBy string
 	var updatedAt int64
+	if redisClient != nil {
+		err := db.QueryRow("SELECT updated_at,updated_by FROM broadcast_maps WHERE deleted_at=0 AND id=1").Scan(&updatedAt, &updatedBy)
+		if errors.Is(err, sql.ErrNoRows) {
+			return []json.RawMessage{}, 0, "", nil
+		}
+		if err != nil {
+			return nil, 0, "", err
+		}
+		if annotations := cachedBroadcast(updatedAt); annotations != nil {
+			return annotations, updatedAt, updatedBy, nil
+		}
+	}
 	err := db.QueryRow("SELECT annotations_json,updated_at,updated_by FROM broadcast_maps WHERE deleted_at=0 AND id=1").Scan(&raw, &updatedAt, &updatedBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return []json.RawMessage{}, 0, "", nil
@@ -24,6 +36,10 @@ func readBroadcastAnnotations() ([]json.RawMessage, int64, string, error) {
 	}
 	if annotations == nil {
 		annotations = []json.RawMessage{}
+	}
+	if redisClient != nil {
+		// 回填使用与标注同一次查询的版本，避免并发写入时混用版本。
+		cacheBroadcast(updatedAt, raw)
 	}
 	return annotations, updatedAt, updatedBy, nil
 }
@@ -44,9 +60,13 @@ func writeBroadcastAnnotations(w http.ResponseWriter, r *http.Request, current u
 		writeJSON(w, 400, map[string]string{"error": "广播标注格式不正确"})
 		return
 	}
-	query := `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET annotations_json=excluded.annotations_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by,deleted_at=0`
+	query := `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET annotations_json=excluded.annotations_json,
+		updated_at=MAX(broadcast_maps.updated_at+1,excluded.updated_at),updated_by=excluded.updated_by,deleted_at=0`
 	if dbDriver == "mysql" {
-		query = `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?) ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),updated_at=VALUES(updated_at),updated_by=VALUES(updated_by),deleted_at=0`
+		query = `INSERT INTO broadcast_maps(id,annotations_json,updated_at,updated_by) VALUES(1,?,?,?)
+			ON DUPLICATE KEY UPDATE annotations_json=VALUES(annotations_json),
+			updated_at=GREATEST(updated_at+1,VALUES(updated_at)),updated_by=VALUES(updated_by),deleted_at=0`
 	}
 	_, err = db.Exec(query, string(raw), time.Now().UnixMilli(), current.ID)
 	if err != nil {

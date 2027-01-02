@@ -25,6 +25,7 @@ go run .
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `note_atlas`, `note_atlas_app`, 空 | 应用专用 MariaDB 账号 |
 | `ADMIN_PASSWORD` | 空 | 顶级虚拟管理员密码；留空时生成并写入日志 |
 | `ADMIN_PASSWORD_FILE` | `./data/admin.password` | 随机管理员密码的持久化文件 |
+| `REDIS_ADDR`, `REDIS_PASSWORD` | 空 | 独立运行时的 Redis 地址和可选密码 |
 | `AMAP_KEY` | 空 | 高德 Web JS API Key |
 | `AMAP_SECURITY_CODE` | 空 | 高德安全密钥 |
 | `STATIC_DIR` | `dist` | 可选的前端静态文件目录 |
@@ -49,10 +50,18 @@ go build -trimpath -o note-atlas .
 
 | 配置 | 服务与存储 |
 | --- | --- |
-| `DATABASE_DRIVER=sqlite` | 启动 identity、note-atlas、admin-api 和 admin。读写宿主机 `./data/note-atlas.sqlite`，目录需可写，无需 MariaDB 密码。容器在 `/app/data` 下自动选择数据库文件。 |
+| `DATABASE_DRIVER=sqlite` | 启动 redis、identity、note-atlas、admin-api 和 admin。读写宿主机 `./data/note-atlas.sqlite`，目录需可写，无需 MariaDB 密码。容器在 `/app/data` 下自动选择数据库文件。 |
 | `DATABASE_DRIVER=mariadb` | 另启动 mariadb，等待健康检查通过再启动 Go。设置 `DB_PASSWORD` 和 `MARIADB_ROOT_PASSWORD`，应用使用非 root 的 `DB_USER`。数据目录为 `./data/${DB_NAME:-note_atlas}`。 |
 
 示例文件选择 SQLite。旧部署缺少该变量时 Compose 默认使用 MariaDB，独立 Go 默认使用 SQLite。
+
+### Redis
+
+生产和开发 Compose 自动启动独立 Redis，身份服务与地图 API 通过内部网络访问 `redis:6379`。Redis 不映射宿主机端口，内存上限为 128 MB，使用 LRU 淘汰，关闭持久化。缓存丢失时由数据库重建。已有部署在项目根目录执行 `docker compose up -d --build` 即可启用，身份服务启动时自动升级会话表。
+
+独立运行时，在身份服务和主 API 的环境中设置 `REDIS_ADDR=127.0.0.1:6379`。有密码时设置 `REDIS_PASSWORD`。留空地址则直接使用数据库。每套部署使用独立 Redis 实例，避免不同地图库的广播版本冲突。
+
+公开地图和登录同步共用广播缓存。数据库版本变化后立即使用新键，旧键在 5 分钟内过期。个人标注和颜色设置直接读取数据库。身份服务缓存刷新凭证摘要，按会话剩余有效期设置 TTL。详情见[身份服务说明](../identity/README.md)。
 
 ### 从旧名称升级
 
@@ -104,6 +113,6 @@ go build -trimpath -o note-atlas .
 - `GET /api/amap-config`
 - `GET /healthz`
 
-登录成功后，身份服务通过 HttpOnly Cookie 保存 RS256 签名令牌。令牌最长有效 30 天，过期后需重新登录。主应用和管理后台在同一主机名下共享 `note_atlas_session`。普通账号需要管理员角色才能登录后台，虚拟顶级 admin 仅用于后台。退出任一端会撤销共享会话。
+登录成功后，身份服务通过 HttpOnly Cookie 保存 RS256 签名令牌。访问令牌最长有效 30 天。有效的刷新凭证可续期，连续 30 天未刷新后需重新登录。主应用和管理后台在同一主机名下共享 `note_atlas_session` 和 `note_atlas_refresh`。普通账号需要管理员角色才能登录后台，虚拟顶级 admin 仅用于后台。退出任一端会撤销共享会话。
 
 未登录的访客可以打开地图浏览管理员广播标注，但不能创建、编辑、拖动、导入或删除标注；登录后才可编辑个人标注并同步。

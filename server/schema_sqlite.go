@@ -56,6 +56,14 @@ func initializeSQLiteSchema(database *sql.DB) error {
 	if err = ensureSQLiteColumn(database, "admin_sessions", "user_id", "TEXT NULL REFERENCES users(id) ON DELETE CASCADE"); err != nil {
 		return err
 	}
+	for _, table := range []string{"sessions", "admin_sessions"} {
+		if err = ensureSQLiteColumn(database, table, "refresh_hash", "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+		if _, err = database.Exec("CREATE UNIQUE INDEX IF NOT EXISTS " + table + "_refresh_idx ON " + table + "(refresh_hash) WHERE refresh_hash<>''"); err != nil {
+			return err
+		}
+	}
 	for _, table := range []string{"users", "sessions", "admin_sessions", "invite_codes", "user_maps", "broadcast_maps"} {
 		if err = ensureSQLiteColumn(database, table, "deleted_at", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 			return err

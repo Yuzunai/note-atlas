@@ -1,8 +1,7 @@
 package noteatlas
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"database/sql"
 	"net/http"
 	"strings"
 	"time"
@@ -11,29 +10,6 @@ import (
 const sessionTTL = 30 * 24 * time.Hour
 const sessionCookieName = "note_atlas_session"
 const legacySessionCookieName = "fieldmap_session"
-
-func refreshSession(w http.ResponseWriter, r *http.Request) {
-	current, authErr := authenticatedUser(r)
-	if authErr != nil {
-		clearSessionCookie(w, r)
-		writeError(w, authErr)
-		return
-	}
-	token, ok := requestSessionToken(r)
-	if !ok {
-		clearSessionCookie(w, r)
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "登录已失效，请重新登录"})
-		return
-	}
-	hash := sha256.Sum256([]byte(token))
-	_, err := db.Exec("UPDATE sessions SET expires_at=? WHERE token_hash=? AND deleted_at=0", time.Now().Add(sessionTTL).UnixMilli(), hex.EncodeToString(hash[:]))
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "登录状态刷新失败，请稍后重试"})
-		return
-	}
-	setSessionCookie(w, r, token)
-	writeJSON(w, http.StatusOK, authResponse{User: current})
-}
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	setNamedSessionCookie(w, r, sessionCookieName, "/", token)
@@ -58,6 +34,7 @@ func setNamedSessionCookie(w http.ResponseWriter, r *http.Request, name, cookieP
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	clearNamedSessionCookie(w, r, sessionCookieName, "/")
+	clearNamedSessionCookie(w, r, refreshCookieName, "/api")
 	clearNamedSessionCookie(w, r, legacySessionCookieName, "/")
 }
 
@@ -75,30 +52,36 @@ func clearNamedSessionCookie(w http.ResponseWriter, r *http.Request, name, cooki
 	})
 }
 
-func createSession(userID string) (string, error) {
+func createSession(userID string) (credentials, error) {
 	var name, role string
 	if err := db.QueryRow("SELECT username,role FROM users WHERE id=? AND deleted_at=0", userID).Scan(&name, &role); err != nil {
-		return "", err
+		return credentials{}, err
 	}
-	token, err := signSession(userID, name, role)
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.Sum256([]byte(token))
-	now := time.Now()
-	_, err = db.Exec("INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", hex.EncodeToString(hash[:]), userID, now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
-	return token, err
+	return issueCredentials("sessions", userID, user{ID: userID, Username: name, Role: role})
 }
 
-func createAdminSession(userID any) (string, error) {
-	token, err := signSession("admin", "admin", "superadmin")
+func createAdminSession(userID any) (credentials, error) {
+	return issueCredentials("admin_sessions", userID, user{ID: "admin", Username: "admin", Role: "superadmin"})
+}
+
+func issueCredentials(table string, sessionUserID any, current user) (credentials, error) {
+	token, err := signSession(current.ID, current.Username, current.Role)
 	if err != nil {
-		return "", err
+		return credentials{}, err
 	}
-	hash := sha256.Sum256([]byte(token))
+	refresh, err := newRefreshToken()
+	if err != nil {
+		return credentials{}, err
+	}
 	now := time.Now()
-	_, err = db.Exec("INSERT INTO admin_sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)", hex.EncodeToString(hash[:]), userID, now.Add(sessionTTL).UnixMilli(), now.UnixMilli())
-	return token, err
+	expires := now.Add(sessionTTL).UnixMilli()
+	accessHash, refreshHash := tokenDigest(token), tokenDigest(refresh)
+	_, err = db.Exec("INSERT INTO "+table+"(token_hash,user_id,expires_at,created_at,refresh_hash) VALUES(?,?,?,?,?)", accessHash, sessionUserID, expires, now.UnixMilli(), refreshHash)
+	if err != nil {
+		return credentials{}, err
+	}
+	cacheRefresh(refreshHash, accessHash, expires)
+	return credentials{token, refresh}, nil
 }
 
 func requestSessionToken(r *http.Request) (string, bool) {
@@ -124,8 +107,10 @@ func authenticatedUser(r *http.Request) (user, *apiError) {
 	if !identityMode {
 		return remoteIdentity(token)
 	}
-	hash := sha256.Sum256([]byte(token))
-	tokenHash := hex.EncodeToString(hash[:])
+	if !verifyIdentityToken(token) {
+		return user{}, &apiError{http.StatusUnauthorized, "登录已失效，请重新登录"}
+	}
+	tokenHash := tokenDigest(token)
 	var result user
 	var disabled int
 	var expires int64
@@ -137,9 +122,21 @@ func authenticatedUser(r *http.Request) (user, *apiError) {
 }
 
 func logout(w http.ResponseWriter, r *http.Request) {
-	if token, ok := requestSessionToken(r); ok {
-		hash := sha256.Sum256([]byte(token))
-		_, _ = db.Exec("UPDATE sessions SET deleted_at=1 WHERE token_hash=?", hex.EncodeToString(hash[:]))
+	token, _ := requestSessionToken(r)
+	var refreshHash string
+	if cookie, err := r.Cookie(refreshCookieName); err == nil && cookie.Value != "" {
+		refreshHash = tokenDigest(cookie.Value)
+	}
+	if token != "" || refreshHash != "" {
+		for _, table := range []string{"sessions", "admin_sessions"} {
+			var key string
+			err := db.QueryRow("UPDATE "+table+" SET deleted_at=? WHERE (token_hash=? OR (refresh_hash<>'' AND refresh_hash=?)) AND deleted_at=0 RETURNING refresh_hash", time.Now().UnixMilli(), tokenDigest(token), refreshHash).Scan(&key)
+			if err != nil && err != sql.ErrNoRows {
+				writeJSON(w, 500, map[string]string{"error": "退出失败，请稍后重试"})
+				return
+			}
+			evictRefresh(key)
+		}
 	}
 	clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

@@ -1,12 +1,21 @@
 # 生产环境公共服务，数据库配置由入口文件合并。
 services:
+  # 缓存可由数据库重建，独立网络仅供身份服务和地图 API 使用。
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [cache]
+    restart: unless-stopped
+
   # 身份服务独占账号数据库和 RSA 私钥。
   identity:
+    networks: [default, cache]
     container_name: note-atlas-identity
     build:
       context: .
       dockerfile: identity/Dockerfile
     environment:
+      REDIS_ADDR: redis:6379
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PORT: 8083
       DATABASE_DRIVER: sqlite
@@ -23,9 +32,11 @@ services:
     restart: unless-stopped
   # Go API 与主地图静态页面。
   note-atlas:
+    networks: [default, cache]
     container_name: note-atlas-app
     build: .
     environment:
+      REDIS_ADDR: redis:6379
       AMAP_KEY: ${AMAP_KEY:-}
       AMAP_SECURITY_CODE: ${AMAP_SECURITY_CODE:-}
       PORT: 8080
@@ -66,6 +77,10 @@ services:
     depends_on:
       - admin-api
     restart: unless-stopped
+
+networks:
+  cache:
+    internal: true
 
 volumes:
   # 身份数据库及签名私钥专用卷。

@@ -128,6 +128,7 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 			writeJSON(w, 500, map[string]string{"error": "删除用户失败"})
 			return
 		}
+		evictUserRefresh(id)
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
 	}
@@ -172,6 +173,7 @@ func manageAdminUser(w http.ResponseWriter, r *http.Request, current user, tail 
 		if body.Disabled {
 			_, _ = db.Exec("UPDATE sessions SET deleted_at=1 WHERE user_id=?", id)
 			_, _ = db.Exec("UPDATE admin_sessions SET deleted_at=1 WHERE user_id=?", id)
+			evictUserRefresh(id)
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
