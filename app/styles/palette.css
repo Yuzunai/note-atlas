@@ -1,22 +1,25 @@
 .color-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 11px 2px 2px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 2px 8px;
   color: #7b867e;
-  font-size: 10px;
+  font-size: 12px;
 }
 .color-row > div {
-  display: flex;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 4px;
   align-items: center;
+  justify-items: center;
 }
 .color-row button,
 #palette button {
   border: 2px solid #fff;
   outline: 1px solid transparent;
-  width: 21px;
-  height: 21px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   padding: 0;
   cursor: pointer;
@@ -31,8 +34,8 @@
   position: relative;
   display: inline-block;
   flex: 0 0 auto;
-  width: 21px;
-  height: 21px;
+  width: 24px;
+  height: 24px;
   margin: 0;
   padding: 0;
   border: 2px solid white;
@@ -61,17 +64,6 @@
 }
 .custom-color-picker:focus-within {
   outline: 2px solid #26372b;
-}
-@media (max-width: 700px) {
-  .color-row,
-  .colors {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  #draw-palette,
-  #palette {
-    flex-wrap: wrap;
-  }
 }
 .custom-pin {
   position: relative;
@@ -160,11 +152,6 @@
 @media (max-width: 700px) {
   .color-row {
     padding-top: 9px;
-  }
-  .color-row button,
-  #palette button {
-    width: 20px;
-    height: 20px;
   }
   .drawbar {
     bottom: calc(41vh + 10px);
