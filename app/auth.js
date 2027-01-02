@@ -33,7 +33,7 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
       : '拖动地图浏览，拖动点位可调整位置';
     $('#edit-default-color').disabled = readOnly;
     $('#import').disabled = readOnly;
-    document.querySelectorAll('.tools button, #draw-palette button, #palette button').forEach(button => {
+    document.querySelectorAll('.tools button, #draw-palette button, #palette button, .custom-color-picker input').forEach(button => {
       button.disabled = readOnly;
     });
     $('#hint').textContent = readOnly

@@ -26,6 +26,53 @@
   outline-color: #26372b;
   transform: scale(1.12);
 }
+.custom-color-picker,
+.sheet .custom-color-picker {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 21px;
+  height: 21px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid white;
+  border-radius: 50%;
+  outline: 1px solid transparent;
+  background: conic-gradient(#d94f45, #ffb800, #25865b, #3979d5, #9252c7, #d94f45);
+  cursor: pointer;
+}
+.custom-color-picker.sel,
+.sheet .custom-color-picker.sel {
+  background: var(--custom-color);
+  outline-color: #26372b;
+  transform: scale(1.12);
+}
+.custom-color-picker input,
+.sheet .custom-color-picker input {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.custom-color-picker:focus-within {
+  outline: 2px solid #26372b;
+}
+@media (max-width: 700px) {
+  .color-row,
+  .colors {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #draw-palette,
+  #palette {
+    flex-wrap: wrap;
+  }
+}
 .custom-pin {
   position: relative;
   min-height: 28px;

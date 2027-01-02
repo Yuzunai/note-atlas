@@ -174,6 +174,14 @@ export function initPalette(onColorChange) {
     document
       .querySelectorAll('#draw-palette button[data-color], #palette button[data-color]')
       .forEach(b => b.classList.toggle('sel', b.dataset.color === c));
+    for (const [id, value] of [['draw-palette', defaultColor], ['palette', c]]) {
+      const picker = document.querySelector(`#${id} .custom-color-picker`);
+      if (!picker) continue;
+      const custom = !colors.some(color => color.toLowerCase() === value.toLowerCase());
+      picker.classList.toggle('sel', custom);
+      picker.style.setProperty('--custom-color', custom ? value : 'transparent');
+      picker.querySelector('input').value = value;
+    }
     onColorChange();
   }
 
@@ -181,6 +189,7 @@ export function initPalette(onColorChange) {
     el.innerHTML = '';
     colors.forEach((c, index) => {
       const b = document.createElement('button');
+      b.disabled = !state.user;
       b.dataset.color = c;
       b.style.background = c;
       b.title = `${DELIVERY_LEVELS[index].label} · ${c}`;
@@ -188,6 +197,16 @@ export function initPalette(onColorChange) {
       b.onclick = () => setColor(c, el.id === 'draw-palette');
       el.append(b);
     });
+    const picker = document.createElement('label');
+    picker.className = 'custom-color-picker';
+    picker.title = '自定义颜色';
+    const input = document.createElement('input');
+    input.type = 'color';
+    input.disabled = !state.user;
+    input.setAttribute('aria-label', '自定义颜色');
+    input.onchange = () => setColor(input.value, el.id === 'draw-palette');
+    picker.append(input);
+    el.append(picker);
   }
 
   function refreshPalettes() {
@@ -240,7 +259,6 @@ export function initPalette(onColorChange) {
     const selectedIndex = colors.indexOf(defaultColor);
     colors = [...pendingPalette];
     if (selectedIndex >= 0) defaultColor = colors[selectedIndex];
-    else if (!colors.includes(defaultColor)) defaultColor = colors[0];
     selectedColor = defaultColor;
     $('#palette-editor-modal').classList.add('hidden');
     refreshPalettes();
