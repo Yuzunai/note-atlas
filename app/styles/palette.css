@@ -118,6 +118,18 @@
   border-bottom: 2px solid white;
   transform: rotate(45deg);
 }
+.custom-pin.light-label {
+  color: #000;
+  border-color: #000;
+}
+.custom-pin.light-label:after {
+  border-color: #000;
+}
+.custom-pin.broadcast-pin.light-label {
+  box-shadow:
+    0 2px 8px #1a251d66,
+    0 0 0 2px #0005;
+}
 .tools button {
   font:
     500 11px 'Noto Sans SC',

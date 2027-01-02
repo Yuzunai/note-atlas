@@ -7,6 +7,7 @@ import { pointInsideArea } from './geometry.js';
 import { polygonLabelPosition } from './label-position.js';
 import { trackOverlayDrag } from './interaction.js';
 import { labelsVisible, labelZoom } from './label-zoom.js';
+import { needsDarkLabelInk } from './label-contrast.js';
 
 const zoomLevels = {
   area: { label: labelZoom.area, fraction: 1 / 2 },
@@ -127,7 +128,9 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       : state.user
         ? 'custom-pin'
         : 'custom-pin readonly-pin';
-    node.style.setProperty('--pin-color', itemColor(item));
+    const color = itemColor(item);
+    node.style.setProperty('--pin-color', color);
+    node.classList.toggle('light-label', needsDarkLabelInk(color));
     node.textContent = itemTitle(item);
     node.title = node.textContent;
     const canMove = Boolean(open);
@@ -186,6 +189,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     node.className = 'polygon-label';
     node.textContent = itemTitle(item);
     node.style.setProperty('--label-color', color);
+    node.classList.toggle('light-label', needsDarkLabelInk(color));
     if (broadcast) node.classList.add('broadcast-label');
     if (canDrag) node.classList.add('draggable-label');
     const text = new AMap.Marker({

@@ -520,6 +520,10 @@
 .polygon-label.broadcast-label {
   border-style: dashed;
 }
+.polygon-label.light-label {
+  color: #000;
+  border-color: #000;
+}
 .polygon-label.draggable-label {
   cursor: grab;
   touch-action: none;
