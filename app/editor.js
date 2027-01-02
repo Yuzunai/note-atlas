@@ -119,7 +119,7 @@ export function initEditor(render, setColor) {
 
   function polygonClick(event, type, open) {
     if ((mode === 'area' || mode === 'building') && mode === type) {
-      if (state.user) open();
+      if (state.user) open?.();
       return;
     }
     if (mode === 'point') placePoint(event);
@@ -128,7 +128,7 @@ export function initEditor(render, setColor) {
 
   function overlayClick(event, open) {
     if (addDrawingVertex(event)) return;
-    if (mode === 'point') open();
+    if (mode === 'point') open?.();
   }
 
   function removePreview() {

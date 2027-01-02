@@ -3,14 +3,94 @@ import { state } from './state.js';
 import { itemTitle } from './annotations.js';
 import { itemColor } from './palette.js';
 
+const zoomLevels = {
+  area: { label: 12, fraction: 1 / 2 },
+  building: { label: 15, fraction: 1 / 3 },
+  point: { label: 17, focus: 18 },
+};
+
 // 标注保存为 [纬度, 经度]，只有传给高德时才交换顺序。
 function toMapPoint([lat, lng]) {
   return [lng, lat];
 }
 
-export function initOverlays(editor, persist) {
+export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
   let personal = [];
   let broadcasts = [];
+  const labels = { area: [], building: [], point: [] };
+  let previousZoom;
+  let pressTimer;
+  let editedByGesture = false;
+
+  function cancelPress() {
+    clearTimeout(pressTimer);
+    pressTimer = undefined;
+  }
+
+  function bindGestures() {
+    const container = map.getContainer();
+    const startGesture = () => {
+      cancelPress();
+      editedByGesture = false;
+    };
+    container.addEventListener('pointerdown', startGesture, true);
+    container.addEventListener('touchstart', startGesture, true);
+    container.addEventListener('touchend', cancelPress, true);
+    container.addEventListener('touchcancel', cancelPress, true);
+    container.addEventListener('contextmenu', event => {
+      if (pressTimer || editedByGesture) event.preventDefault();
+    });
+    map.on('dragstart', cancelPress);
+    map.on('zoomstart', cancelPress);
+    window.addEventListener('blur', cancelPress);
+  }
+
+  function bindOverlay(overlay, getFocus, open, click) {
+    const edit = event => {
+      if (!open || editedByGesture || !getFocus()) return;
+      cancelPress();
+      event?.originEvent?.preventDefault?.();
+      editedByGesture = true;
+      open();
+    };
+    overlay.on('touchstart', event => {
+      const touches = event.originEvent?.touches;
+      if (touches && touches.length !== 1) return;
+      if (open && editor.mode === 'point') {
+        pressTimer = setTimeout(() => {
+          pressTimer = undefined;
+          edit();
+        }, 500);
+      }
+    });
+    overlay.on('touchmove', cancelPress);
+    overlay.on('touchend', cancelPress);
+    overlay.on('mousedown', event => {
+      // 高德文字标签通过 mousedown 提供鼠标右键。
+      if (event.originEvent?.button === 2) edit(event);
+    });
+    overlay.on('rightclick', edit);
+    overlay.on('click', event => {
+      if (editedByGesture) return;
+      const focus = getFocus();
+      if (focus) focus();
+      else click(event);
+    });
+  }
+
+  function updateLabels() {
+    const zoom = map.getZoom();
+    for (const [type, { label: minimum }] of Object.entries(zoomLevels)) {
+      const visible = zoom >= minimum;
+      if (previousZoom !== undefined && visible === (previousZoom >= minimum)) continue;
+      for (const label of labels[type]) {
+        if (type === 'point') label.classList.toggle('pin-dot', !visible);
+        else if (visible) label.show();
+        else label.hide();
+      }
+    }
+    previousZoom = zoom;
+  }
 
   function createMarker(item, index, broadcast, open) {
     const node = document.createElement('div');
@@ -21,7 +101,9 @@ export function initOverlays(editor, persist) {
         : 'custom-pin readonly-pin';
     node.style.setProperty('--pin-color', itemColor(item));
     node.textContent = itemTitle(item);
-    const canMove = broadcast ? state.user?.role === 'admin' : Boolean(state.user);
+    node.title = node.textContent;
+    labels.point.push(node);
+    const canMove = Boolean(open);
     const marker = new AMap.Marker({
       position: toMapPoint(item.latlng),
       content: node,
@@ -30,7 +112,14 @@ export function initOverlays(editor, persist) {
       zIndex: broadcast ? 130 : 120,
       draggable: canMove && editor.mode === 'point',
     });
-    marker.on('click', event => editor.overlayClick(event, open));
+    const getFocus = () => {
+      const target = zoomLevels.point.focus;
+      if (editor.mode === 'point' && map.getZoom() < target) {
+        return () => focusMap(toMapPoint(item.latlng), target);
+      }
+    };
+    bindOverlay(marker, getFocus, open, event => editor.overlayClick(event, open));
+    marker.on('dragstart', cancelPress);
     marker.on('dragend', event => {
       if (broadcast) return editor.moveBroadcastPoint(item, event);
       if (!state.user) return;
@@ -56,15 +145,15 @@ export function initOverlays(editor, persist) {
       fillOpacity: broadcast ? 0.14 : 0.24,
       zIndex: broadcast ? 80 : 90,
     });
-    const clickPolygon = event => editor.polygonClick(event, item.type, open);
-    polygon.on('click', clickPolygon);
-
     // 文字沿用原来的顶点平均位置，与多边形一同挂载和移除。
     const center = [0, 1].map(axis => path.reduce((sum, point) => sum + point[axis], 0) / path.length);
+    const getFocus = () => editor.mode === 'point' && getPolygonFocus(path, zoomLevels[item.type].fraction);
+    bindOverlay(polygon, getFocus, open, event => editor.polygonClick(event, item.type, open));
     const text = new AMap.Text({
       text: itemTitle(item),
       position: center,
       anchor: 'center',
+      zIndex: item.type === 'area' ? 150 : 140,
       style: {
         'background-color': color,
         color: '#fff',
@@ -76,10 +165,11 @@ export function initOverlays(editor, persist) {
         'box-shadow': '0 2px 7px #1a251d55',
       },
     });
-    text.on('click', event => {
-      if (editor.mode === item.type) clickPolygon(event);
+    bindOverlay(text, getFocus, open, event => {
+      if (editor.mode === item.type) editor.polygonClick(event, item.type, open);
       else editor.overlayClick(event, open);
     });
+    labels[item.type].push(text);
     return [polygon, text];
   }
 
@@ -87,7 +177,10 @@ export function initOverlays(editor, persist) {
     const layer = [];
     items.forEach((item, index) => {
       if (broadcast && !Array.isArray(item.latlng)) return;
-      const open = () => (broadcast ? editor.openBroadcastEditor(item) : editor.openEditor(index));
+      const canEdit = broadcast ? state.user?.role === 'admin' : Boolean(state.user);
+      const open = canEdit
+        ? () => (broadcast ? editor.openBroadcastEditor(item) : editor.openEditor(index))
+        : null;
       if (item.type === 'area' || item.type === 'building') {
         if (!broadcast || item.latlng.length >= 3) layer.push(...createPolygon(item, broadcast, open));
       } else if (!broadcast || (item.type === 'point' && item.latlng.length >= 2)) {
@@ -98,13 +191,17 @@ export function initOverlays(editor, persist) {
   }
 
   function renderOverlays() {
+    cancelPress();
     if (personal.length) map.remove(personal);
     if (broadcasts.length) map.remove(broadcasts);
+    for (const group of Object.values(labels)) group.length = 0;
     broadcasts = buildLayer(state.broadcasts, true);
     personal = buildLayer(state.items, false);
     if (broadcasts.length) map.add(broadcasts);
     if (personal.length) map.add(personal);
+    previousZoom = undefined;
+    updateLabels();
   }
 
-  return { renderOverlays, getOverlays: () => personal };
+  return { renderOverlays, getOverlays: () => personal, updateLabels, bindGestures };
 }

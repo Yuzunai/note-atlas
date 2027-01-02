@@ -24,7 +24,8 @@ const { drawer, setDrawerState } = initDrawer();
 const editor = initEditor(render, color => palette.setColor(color));
 const palette = initPalette(editor.refreshPreviewColor);
 const sync = initSync(render, palette, migrateCoordinates);
-const { renderOverlays, getOverlays } = initOverlays(editor, sync.persist);
+const mapLocation = initLocation(drawer, avatar.attachLocationAvatar);
+const { renderOverlays, getOverlays, updateLabels, bindGestures } = initOverlays(editor, sync.persist, mapLocation);
 const { focusAnnotation } = initNavigation(setDrawerState, getOverlays);
 const { renderList, updatePublishAccess } = initList({
   render,
@@ -33,7 +34,6 @@ const { renderList, updatePublishAccess } = initList({
   loadPublicMap: sync.loadPublicMap,
 });
 const auth = initAuth({ render, sync, palette, avatar, editor, updatePublishAccess });
-const { centerOnInitialLocation } = initLocation(drawer, avatar.attachLocationAvatar);
 const mapStyle = initTheme();
 initFileActions(render, getOverlays);
 
@@ -48,7 +48,9 @@ function render(save = true) {
 async function start() {
   try {
     await createMap(mapStyle);
-    centerOnInitialLocation();
+    map.on('zoomchange', updateLabels);
+    bindGestures();
+    mapLocation.centerOnInitialLocation();
     editor.bindMapClicks();
     render(false);
     await auth.restoreSession();

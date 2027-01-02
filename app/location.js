@@ -102,25 +102,55 @@ export function initLocation(drawer, attachLocationAvatar) {
     }
   }
 
-  function focusUserFromLocateButton(point) {
+  function focusMap(point, zoom) {
     if (innerWidth > 700) {
-      map.setZoomAndCenter(17, point);
+      map.setZoomAndCenter(zoom, point);
       return;
     }
-    map.setZoomAndCenter(17, point, true);
+    map.setZoomAndCenter(zoom, point, true);
     centerAboveDrawer(point);
   }
 
-  function centerAboveDrawer(point) {
+  function visibleMapSize() {
     const mapRect = map.getContainer().getBoundingClientRect();
+    if (innerWidth > 700) return { width: mapRect.width, height: mapRect.height };
     const drawerRect = drawer.getBoundingClientRect();
     const visibleHeight = Math.max(0, Math.min(mapRect.height, drawerRect.top - mapRect.top));
-    if (!visibleHeight) return;
+    return { width: mapRect.width, height: visibleHeight };
+  }
+
+  function getPolygonFocus(path, fraction) {
+    const { width, height } = visibleMapSize();
+    if (!width || !height) return null;
+    // 在最高缩放级别测量边界，避免小楼栋在低缩放时不足一个像素。
+    const [minZoom, maxZoom] = map.getZooms();
+    let left = Infinity,
+      top = Infinity,
+      right = -Infinity,
+      bottom = -Infinity;
+    for (const point of path) {
+      const pixel = map.lngLatToPixel(point, maxZoom);
+      left = Math.min(left, pixel.getX());
+      right = Math.max(right, pixel.getX());
+      top = Math.min(top, pixel.getY());
+      bottom = Math.max(bottom, pixel.getY());
+    }
+    const scale = fraction / Math.max((right - left) / width, (bottom - top) / height);
+    const zoom = Math.max(minZoom, Math.min(maxZoom, maxZoom + Math.log2(scale)));
+    // 高德返回的缩放级别有小数精度限制，避免再次点击时重复定位。
+    if (map.getZoom() >= zoom - 0.01) return null;
+    const center = new AMap.Pixel((left + right) / 2, (top + bottom) / 2);
+    return () => focusMap(map.pixelToLngLat(center, maxZoom), zoom);
+  }
+
+  function centerAboveDrawer(point) {
+    const { width, height } = visibleMapSize();
+    if (!height) return;
     const target = map.lngLatToContainer(point);
     const center = map.lngLatToContainer(map.getCenter());
     // 抽屉覆盖地图底部，按可见部分的高度计算目标像素。
-    const desiredX = mapRect.width / 2,
-      desiredY = visibleHeight / 2;
+    const desiredX = width / 2,
+      desiredY = height / 2;
     const adjustedCenter = map.containerToLngLat(
       new AMap.Pixel(center.getX() + target.getX() - desiredX, center.getY() + target.getY() - desiredY)
     );
@@ -143,7 +173,7 @@ export function initLocation(drawer, attachLocationAvatar) {
     }
     enableLocationOrientation(true);
     if (locationWatch !== null) {
-      if (lastUserLocation) focusUserFromLocateButton(lastUserLocation);
+      if (lastUserLocation) focusMap(lastUserLocation, 17);
       return;
     }
     locationRequest++;
@@ -181,7 +211,7 @@ export function initLocation(drawer, attachLocationAvatar) {
         showUserLocation(point, heading);
         if (centerNext) {
           try {
-            focusUserFromLocateButton(point);
+            focusMap(point, 17);
           } catch (error) {
             console.warn('定位视图调整失败', error);
             map.setZoomAndCenter(17, point);
@@ -240,5 +270,5 @@ export function initLocation(drawer, attachLocationAvatar) {
     enableLocationOrientation();
   }
 
-  return { centerOnInitialLocation };
+  return { centerOnInitialLocation, focusMap, getPolygonFocus };
 }

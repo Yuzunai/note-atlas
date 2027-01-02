@@ -46,6 +46,16 @@
   cursor: move;
   user-select: none;
 }
+.custom-pin.pin-dot {
+  width: 18px;
+  min-height: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 0;
+}
+.custom-pin.pin-dot::after {
+  content: none;
+}
 .custom-pin.broadcast-pin {
   border-style: dashed;
   cursor: default;
