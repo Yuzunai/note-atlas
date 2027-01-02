@@ -148,6 +148,9 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     bindOverlay(marker, getFocus, open, event => editor.overlayClick(event, open));
     marker.on('dragstart', cancelPress);
     marker.on('dragend', event => {
+      if (canMove && (broadcast || state.user)) {
+        editor.recordMove(item, broadcast, 'latlng', item.latlng, [event.lnglat.getLat(), event.lnglat.getLng()]);
+      }
       if (broadcast) return editor.moveBroadcastPoint(item, event);
       if (!state.user) return;
       const target = state.items[index];
@@ -205,6 +208,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       text.on('dragging', constrain);
       text.on('dragend', () => {
         constrain();
+        editor.recordMove(item, broadcast, 'labelLatLng', item.labelLatLng || position, lastValid);
         draggedAt = Date.now();
         if (broadcast) editor.moveBroadcastAnnotation(item, { labelLatLng: lastValid });
         else if (state.user) {

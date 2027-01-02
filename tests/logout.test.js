@@ -53,7 +53,7 @@ test('退出后只保留广播，迟到的同步响应不能恢复个人标注�
   initAuth({
     render, sync, palette,
     avatar: { applyAvatar: noop },
-    editor: { mode: 'point', closeEditor: noop },
+    editor: { mode: 'point', closeEditor: noop, clearUndo: noop },
     updatePublishAccess: noop,
   });
   assert.deepEqual(state.items, []);

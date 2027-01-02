@@ -9,13 +9,55 @@ import { newId, kindLabel } from './annotations.js';
 import { selectedColor } from './palette.js';
 import { hasNestedArea, pointInsideArea } from './geometry.js';
 import { beginInteraction, whenInteractionIdle } from './interaction.js';
+import { createUndoHistory, bindUndoShortcut } from './undo-history.js';
 
 export function initEditor(render, setColor) {
   let mode = 'point',
     editing = -1,
     vertices = [];
-  const preview = createDrawingPreview();
-  const outline = createOutlineEditor();
+  const drawingHistory = createUndoHistory();
+  const moveHistory = createUndoHistory(updateUndoButton);
+  const preview = createDrawingPreview({ onMove: rememberVertices });
+  const outline = createOutlineEditor(undo => drawingHistory.record(undo));
+
+  function updateUndoButton() {
+    $('#undo-move').hidden = !moveHistory.available || mode !== 'point' || !state.user;
+  }
+
+  function rememberVertices(before = vertices.map(point => [...point])) {
+    drawingHistory.record(() => {
+      vertices.splice(0, vertices.length, ...before.map(point => [...point]));
+      updatePreview();
+    });
+  }
+
+  function recordMove(item, broadcast, field, before, after) {
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    const user = state.user;
+    const saved = before && [...before];
+    moveHistory.record(() => {
+      if (!user || state.user !== user) return;
+      if (broadcast) {
+        const current = state.broadcasts.find(entry => entry.id === item.id);
+        if (current) moveBroadcastAnnotation(current, { [field]: saved });
+      } else {
+        const current = state.items.find(entry => entry.id === item.id);
+        if (!current) return;
+        if (saved) current[field] = [...saved];
+        else delete current[field];
+        current.updatedAt = Date.now();
+        render();
+      }
+    });
+  }
+
+  function undo() {
+    if (!state.user || !$('#modal').classList.contains('hidden')) return false;
+    return (mode === 'point' ? moveHistory : drawingHistory).undo();
+  }
+
+  $('#undo-move').onclick = undo;
+  bindUndoShortcut(document, undo);
   // 个人标注通过列表下标打开，保存时按 ID 找回原标注。
   let draft = {};
   let editingBroadcast = null;
@@ -132,6 +174,7 @@ export function initEditor(render, setColor) {
     requestAnimationFrame(() => {
       if (lastDrawingClick === click) lastDrawingClick = null;
     });
+    rememberVertices();
     vertices.push([lat, lng]);
     updatePreview();
     return true;
@@ -213,14 +256,16 @@ export function initEditor(render, setColor) {
     cancelMapClick();
     if (mode === 'outline') outline.stop();
     mode = newMode;
+    drawingHistory.clear();
     vertices = [];
+    updateUndoButton();
     updatePreview();
     document
       .querySelectorAll('.tools button')
       .forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
     const drawing = mode !== 'point';
     $('#drawbar').classList.toggle('hidden', !drawing);
-    $('#undo').hidden = mode === 'outline';
+    $('#undo').hidden = false;
     $('#remove-vertex').hidden = mode !== 'outline';
     if (map) {
       map.setStatus({ doubleClickZoom: !drawing });
@@ -241,10 +286,7 @@ export function initEditor(render, setColor) {
   });
 
   $('#finish').onclick = finishDrawing;
-  $('#undo').onclick = () => {
-    vertices.pop();
-    updatePreview();
-  };
+  $('#undo').onclick = undo;
 
   $('#edit-outline').onclick = () => {
     if (!state.user || !map || $('#edit-outline').hidden) return;
@@ -375,6 +417,8 @@ export function initEditor(render, setColor) {
 
   return {
     closeEditor,
+    recordMove,
+    clearUndo: () => { moveHistory.clear(); drawingHistory.clear(); },
     openEditor,
     openBroadcastEditor,
     moveBroadcastPoint,

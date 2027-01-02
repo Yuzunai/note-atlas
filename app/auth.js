@@ -62,6 +62,7 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     clearTimeout(sessionRefreshTimer);
     state.user = null;
     sync.resetSession();
+    editor.clearUndo();
     editor.closeEditor();
     avatar.applyAvatar('');
     clearLegacyToken();

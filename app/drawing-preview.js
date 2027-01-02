@@ -1,7 +1,7 @@
 import { map, AMap } from './amap.js';
 import { selectedColor } from './palette.js';
 
-export function createDrawingPreview({ select, insert } = {}) {
+export function createDrawingPreview({ select, insert, onMove } = {}) {
   const handles = [];
   const midpoints = [];
   let outline = null;
@@ -84,8 +84,14 @@ export function createDrawingPreview({ select, insert } = {}) {
       marker.on('touchstart', selectVertex);
       marker.on('dragstart', selectVertex);
     }
+    let before = null;
+    marker.on('dragstart', () => { before = vertices.map(point => [...point]); });
     marker.on('dragging', moveVertex);
-    marker.on('dragend', moveVertex);
+    marker.on('dragend', () => {
+      moveVertex();
+      if (before && JSON.stringify(before) !== JSON.stringify(vertices)) onMove?.(before);
+      before = null;
+    });
     map.add(marker);
     return marker;
   }
