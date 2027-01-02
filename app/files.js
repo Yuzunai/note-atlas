@@ -20,6 +20,7 @@ export async function migrateCoordinates(items) {
     if (item.coordSystem === 'GCJ02' || !item.latlng) continue;
     if (item.type === 'point') item.latlng = await convertGps(item.latlng);
     else item.latlng = await Promise.all(item.latlng.map(convertGps));
+    if (item.labelLatLng) item.labelLatLng = await convertGps(item.labelLatLng);
     item.coordSystem = 'GCJ02';
   }
 }

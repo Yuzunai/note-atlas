@@ -1,4 +1,5 @@
 import { newId } from './annotations.js';
+import { pointInsideArea } from './geometry.js';
 
 // GeoJSON 和 KML 使用 [经度, 纬度]。内部统一按 [纬度, 经度] 编辑。
 function swapCoordinates([first, second]) {
@@ -19,6 +20,7 @@ export function exportFeature(item, color) {
       color,
       kind: item.type || 'point',
       coordSystem: 'GCJ02',
+      ...(polygon && pointInsideArea(item.labelLatLng, item.latlng) && { labelLatLng: item.labelLatLng }),
     },
     geometry: { type: polygon ? 'Polygon' : 'Point', coordinates },
   };
@@ -81,6 +83,10 @@ export async function importFeature(feature, convertGps, getColor) {
   // 本应用导出的坐标已经过高德转换，导回时不能再偏移一次。
   const converted =
     properties.coordSystem === 'GCJ02' ? points : await Promise.all(points.map(p => convertGps(p)));
+  const label = type !== 'point' && Array.isArray(properties.labelLatLng) &&
+    properties.labelLatLng.length === 2 && properties.labelLatLng.every(Number.isFinite)
+    ? properties.coordSystem === 'GCJ02' ? properties.labelLatLng : await convertGps(properties.labelLatLng)
+    : null;
   return {
     id: newId(),
     updatedAt: Date.now(),
@@ -89,6 +95,7 @@ export async function importFeature(feature, convertGps, getColor) {
     note: properties.note || properties.description || '',
     color: properties.color || getColor(),
     latlng: type === 'point' ? converted[0] : converted,
+    ...(label && pointInsideArea(label, converted) && { labelLatLng: label }),
     coordSystem: 'GCJ02',
   };
 }

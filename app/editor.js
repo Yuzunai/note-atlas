@@ -7,7 +7,7 @@ import { apiRequest } from './api.js';
 import { ask } from '../dialogs.js';
 import { newId, kindLabel } from './annotations.js';
 import { selectedColor } from './palette.js';
-import { hasNestedArea } from './geometry.js';
+import { hasNestedArea, pointInsideArea } from './geometry.js';
 
 export function initEditor(render, setColor) {
   let mode = 'point',
@@ -70,20 +70,21 @@ export function initEditor(render, setColor) {
     render(false);
   }
 
-  async function moveBroadcastPoint(item, event) {
+  async function moveBroadcastAnnotation(item, changes) {
     if (state.user?.role !== 'admin') return;
-    editingBroadcast = item.id;
+    const replacement = { ...item, ...changes, updatedAt: Date.now() };
+    const annotations = state.broadcasts.map(entry => entry.id === item.id ? replacement : entry);
     try {
-      await saveBroadcastEdit({
-        ...item,
-        latlng: [event.lnglat.getLat(), event.lnglat.getLng()],
-        updatedAt: Date.now(),
-      });
+      await apiRequest('/api/broadcast', 'PUT', { annotations });
+      state.broadcasts = annotations;
     } catch {
-      editingBroadcast = null;
       status('广播更新失败');
-      render(false);
     }
+    render(false);
+  }
+
+  function moveBroadcastPoint(item, event) {
+    return moveBroadcastAnnotation(item, { latlng: [event.lnglat.getLat(), event.lnglat.getLng()] });
   }
 
   const handledMapClicks = new WeakSet();
@@ -247,6 +248,7 @@ export function initEditor(render, setColor) {
       coordSystem: 'GCJ02',
       updatedAt: Date.now(),
     };
+    if (next.labelLatLng && !pointInsideArea(next.labelLatLng, next.latlng)) delete next.labelLatLng;
     if (editingBroadcast) {
       try {
         await saveBroadcastEdit(next);
@@ -347,6 +349,7 @@ export function initEditor(render, setColor) {
     openEditor,
     openBroadcastEditor,
     moveBroadcastPoint,
+    moveBroadcastAnnotation,
     overlayClick,
     polygonClick,
     setMode,

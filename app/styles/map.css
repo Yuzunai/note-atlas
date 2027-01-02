@@ -504,3 +504,26 @@
 .delivery-pin.stairs {
   background: #d88a12;
 }
+
+.polygon-label {
+  background: var(--label-color);
+  color: #fff;
+  border: 2px solid white;
+  border-radius: 12px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 7px #1a251d55;
+  user-select: none;
+}
+.polygon-label.broadcast-label {
+  border-style: dashed;
+}
+.polygon-label.draggable-label {
+  cursor: grab;
+  touch-action: none;
+}
+.polygon-label.draggable-label:active {
+  cursor: grabbing;
+}

@@ -1,10 +1,17 @@
 // 从待测点向东作水平射线。穿过边界奇数次时，点在区域内。
-function pointInsideArea(point, ring) {
+export function pointInsideArea(point, ring) {
+  if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite) || ring.length < 3) return false;
   const [lat, lng] = point;
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [aLat, aLng] = ring[i];
     const [bLat, bLng] = ring[j];
+    const cross = (lat - aLat) * (bLng - aLng) - (lng - aLng) * (bLat - aLat);
+    if (
+      Math.abs(cross) <= 1e-12 &&
+      lat >= Math.min(aLat, bLat) - 1e-10 && lat <= Math.max(aLat, bLat) + 1e-10 &&
+      lng >= Math.min(aLng, bLng) - 1e-10 && lng <= Math.max(aLng, bLng) + 1e-10
+    ) return true;
     const aAbove = aLat > lat;
     const bAbove = bLat > lat;
     if (aAbove === bAbove) continue;

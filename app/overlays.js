@@ -3,6 +3,8 @@ import { state } from './state.js';
 import { itemTitle } from './annotations.js';
 import { itemColor } from './palette.js';
 import { pointZoom, pointZoomForView } from './point-zoom.js';
+import { pointInsideArea } from './geometry.js';
+import { polygonLabelPosition } from './label-position.js';
 
 const zoomLevels = {
   area: { label: 12, fraction: 1 / 2 },
@@ -50,7 +52,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     window.addEventListener('blur', cancelPress);
   }
 
-  function bindOverlay(overlay, getFocus, open, click) {
+  function bindOverlay(overlay, getFocus, open, click, ignoreClick = () => false) {
     const edit = event => {
       if (!open || editedByGesture || !getFocus()) return;
       cancelPress();
@@ -80,7 +82,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     overlay.on('click', event => {
       // 移动端同一次触摸可能先后触发覆盖物和底图单击，放大后还可能补发一次点击。
       editor.setOverlayGesture(true);
-      if (editedByGesture || focusedByGesture) return;
+      if (editedByGesture || focusedByGesture || ignoreClick()) return;
       const focus = getFocus();
       if (focus) {
         focusedByGesture = true;
@@ -169,30 +171,54 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       fillOpacity: broadcast ? 0.14 : 0.24,
       zIndex: broadcast ? 80 : 90,
     });
-    // 文字沿用原来的顶点平均位置，与多边形一同挂载和移除。
-    const center = [0, 1].map(axis => path.reduce((sum, point) => sum + point[axis], 0) / path.length);
+    const position = polygonLabelPosition(item);
+    const canDrag = Boolean(open) && editor.mode === 'point';
+    const node = document.createElement('div');
+    node.className = 'polygon-label';
+    node.textContent = itemTitle(item);
+    node.style.setProperty('--label-color', color);
+    if (broadcast) node.classList.add('broadcast-label');
+    if (canDrag) node.classList.add('draggable-label');
     const getFocus = () => editor.mode === 'point' && getPolygonFocus(path, zoomLevels[item.type].fraction);
     bindOverlay(polygon, getFocus, open, event => editor.polygonClick(event, item.type, open));
-    const text = new AMap.Text({
-      text: itemTitle(item),
-      position: center,
+    const text = new AMap.Marker({
+      content: node,
+      position: toMapPoint(position),
       anchor: 'center',
+      offset: new AMap.Pixel(0, 0),
+      draggable: canDrag,
       zIndex: item.type === 'area' ? 150 : 140,
-      style: {
-        'background-color': color,
-        color: '#fff',
-        border: broadcast ? '2px dashed white' : '2px solid white',
-        'border-radius': '12px',
-        padding: '5px 9px',
-        'font-size': '12px',
-        'font-weight': '700',
-        'box-shadow': '0 2px 7px #1a251d55',
-      },
+      bubble: false,
     });
+    let lastValid = position;
+    let draggedAt = 0;
+    if (canDrag) {
+      const constrain = () => {
+        const p = text.getPosition();
+        const candidate = [p.getLat(), p.getLng()];
+        if (pointInsideArea(candidate, item.latlng)) lastValid = candidate;
+        else text.setPosition(toMapPoint(lastValid));
+      };
+      text.on('dragstart', () => { draggedAt = Date.now(); });
+      text.on('dragging', constrain);
+      text.on('dragend', () => {
+        constrain();
+        draggedAt = Date.now();
+        if (broadcast) editor.moveBroadcastAnnotation(item, { labelLatLng: lastValid });
+        else if (state.user) {
+          const target = state.items.find(entry => entry.id === item.id);
+          if (target) {
+            target.labelLatLng = [...lastValid];
+            target.updatedAt = Date.now();
+            persist();
+          }
+        }
+      });
+    }
     bindOverlay(text, getFocus, open, event => {
       if (editor.mode === item.type) editor.polygonClick(event, item.type, open);
       else editor.overlayClick(event, open);
-    });
+    }, () => draggedAt > 0 && Date.now() - draggedAt < 300);
     labels[item.type].push(text);
     return [polygon, text];
   }
