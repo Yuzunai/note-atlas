@@ -26,7 +26,7 @@ const palette = initPalette(editor.refreshPreviewColor);
 const sync = initSync(render, palette, migrateCoordinates, () => renderList());
 const mapLocation = initLocation(drawer, avatar.attachLocationAvatar);
 const { renderOverlays, getOverlays, updateLabels, bindGestures } = initOverlays(editor, sync.persist, mapLocation);
-const { focusAnnotation } = initNavigation(setDrawerState, getOverlays);
+const { focusAnnotation } = initNavigation(setDrawerState, getOverlays, mapLocation);
 const { renderList, updatePublishAccess } = initList({
   render,
   editor,

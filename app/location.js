@@ -1,6 +1,8 @@
 import { $ } from './dom.js';
 import { map, AMap, convertGps } from './amap.js';
 import { notify } from '../dialogs.js';
+import { polygonView } from './polygon-zoom.js';
+import { needsFocusZoom } from './label-zoom.js';
 
 const radians = Math.PI / 180;
 
@@ -175,28 +177,15 @@ export function initLocation(drawer, attachLocationAvatar) {
     return { width: mapRect.width, height: visibleHeight };
   }
 
+  function getPolygonView(path, fraction, size = visibleMapSize()) {
+    return polygonView(map, path, fraction, size, (x, y) => new AMap.Pixel(x, y));
+  }
+
   function getPolygonFocus(path, fraction) {
-    const { width, height } = visibleMapSize();
-    if (!width || !height) return null;
-    // 在最高缩放级别测量边界，避免小楼栋在低缩放时不足一个像素。
-    const [minZoom, maxZoom] = map.getZooms();
-    let left = Infinity,
-      top = Infinity,
-      right = -Infinity,
-      bottom = -Infinity;
-    for (const point of path) {
-      const pixel = map.lngLatToPixel(point, maxZoom);
-      left = Math.min(left, pixel.getX());
-      right = Math.max(right, pixel.getX());
-      top = Math.min(top, pixel.getY());
-      bottom = Math.max(bottom, pixel.getY());
-    }
-    const scale = fraction / Math.max((right - left) / width, (bottom - top) / height);
-    const zoom = Math.max(minZoom, Math.min(maxZoom, maxZoom + Math.log2(scale)));
-    // 高德返回的缩放级别有小数精度限制，避免再次点击时重复定位。
-    if (map.getZoom() >= zoom - 0.01) return null;
-    const center = new AMap.Pixel((left + right) / 2, (top + bottom) / 2);
-    return () => focusMap(map.pixelToLngLat(center, maxZoom), zoom);
+    const view = getPolygonView(path, fraction);
+    if (!view) return null;
+    if (!needsFocusZoom(map.getZoom(), view.zoom)) return null;
+    return () => focusMap(view.point, view.zoom);
   }
 
   function centerAboveDrawer(point) {
@@ -329,5 +318,5 @@ export function initLocation(drawer, attachLocationAvatar) {
     enableLocationOrientation();
   }
 
-  return { centerOnInitialLocation, focusMap, getPolygonFocus };
+  return { centerOnInitialLocation, focusMap, getPolygonFocus, getPolygonView };
 }

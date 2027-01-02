@@ -1,18 +1,22 @@
 import { $ } from './dom.js';
-import { map, AMap } from './amap.js';
+import { map } from './amap.js';
 import { notify } from '../dialogs.js';
 import { state } from './state.js';
 import { matchesAnnotation } from './annotations.js';
 import { pointZoomForView } from './point-zoom.js';
+import { polygonFocusFraction } from './polygon-zoom.js';
 
-export function initNavigation(setDrawerState, getOverlays) {
+export function initNavigation(setDrawerState, getOverlays, { getPolygonView }) {
   function focusAnnotation(item) {
     if (!item || !map) return;
     if (item.type === 'point') {
       map.setZoomAndCenter(pointZoomForView(map), [item.latlng[1], item.latlng[0]]);
     } else {
       const path = item.latlng.map(p => [p[1], p[0]]);
-      map.setFitView([new AMap.Polygon({ path })], false, [70, 50, 70, 50], 17);
+      // 列表定位按完整地图屏幕计算，不受抽屉展开高度影响。
+      const size = map.getContainer().getBoundingClientRect();
+      const view = getPolygonView(path, polygonFocusFraction[item.type], size);
+      if (view) map.setZoomAndCenter(view.zoom, view.point);
     }
     if (innerWidth <= 700) setDrawerState('collapsed');
   }

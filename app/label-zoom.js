@@ -2,6 +2,11 @@ import { pointZoom, pointZoomForView } from './point-zoom.js';
 
 export const labelZoom = { point: pointZoom.label, area: 12, building: 15 };
 
+// 高德返回的缩放级别有小数精度限制。
+export function needsFocusZoom(current, target) {
+  return Math.abs(current - target) > 0.01;
+}
+
 export function labelsVisible(map, type) {
   const zoom = map.getZoom();
   const [, maxZoom] = map.getZooms();

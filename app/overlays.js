@@ -6,12 +6,13 @@ import { pointZoom, pointZoomForView } from './point-zoom.js';
 import { pointInsideArea } from './geometry.js';
 import { polygonLabelPosition } from './label-position.js';
 import { trackOverlayDrag } from './interaction.js';
-import { labelsVisible, labelZoom } from './label-zoom.js';
+import { labelsVisible, labelZoom, needsFocusZoom } from './label-zoom.js';
 import { needsDarkLabelInk } from './label-contrast.js';
+import { polygonFocusFraction } from './polygon-zoom.js';
 
 const zoomLevels = {
-  area: { label: labelZoom.area, fraction: 1 / 2 },
-  building: { label: labelZoom.building, fraction: 1 / 3 },
+  area: { label: labelZoom.area },
+  building: { label: labelZoom.building },
   point: pointZoom,
 };
 
@@ -145,7 +146,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     labels.point.push({ marker, node, hideLabel: item.hideLabel === true });
     const getFocus = () => {
       const target = pointZoomForView(map);
-      if (editor.mode === 'point' && map.getZoom() < target) {
+      if (editor.mode === 'point' && needsFocusZoom(map.getZoom(), target)) {
         return () => focusMap(toMapPoint(item.latlng), target);
       }
     };
@@ -180,7 +181,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       fillOpacity: broadcast ? 0.14 : 0.24,
       zIndex: broadcast ? 80 : 90,
     });
-    const getFocus = () => editor.mode === 'point' && getPolygonFocus(path, zoomLevels[item.type].fraction);
+    const getFocus = () => editor.mode === 'point' && getPolygonFocus(path, polygonFocusFraction[item.type]);
     bindOverlay(polygon, getFocus, open, event => editor.polygonClick(event, item.type, open));
     if (item.hideLabel === true) return [polygon];
     const position = polygonLabelPosition(item);
