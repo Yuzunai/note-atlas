@@ -2,6 +2,32 @@ import { $ } from './dom.js';
 import { map, AMap, convertGps } from './amap.js';
 import { notify } from '../dialogs.js';
 
+const radians = Math.PI / 180;
+
+function headingDelta(from, to) {
+  return (((to - from + 180) % 360 + 360) % 360) - 180;
+}
+
+function compassHeading(event) {
+  const screenAngle = window.screen?.orientation?.angle ?? window.orientation ?? 0;
+  if (Number.isFinite(event.webkitCompassHeading)) {
+    const accuracy = event.webkitCompassAccuracy;
+    if (Number.isFinite(accuracy) && (accuracy < 0 || accuracy > 45)) return null;
+    return event.webkitCompassHeading + screenAngle;
+  }
+  if ((!event.absolute && event.type !== 'deviceorientationabsolute') || !Number.isFinite(event.alpha)) {
+    return null;
+  }
+  // 将屏幕上边缘投影到水平面，补偿横屏和设备倾斜。
+  const angle = screenAngle * radians;
+  const beta = (event.beta ?? 0) * radians;
+  const gamma = (event.gamma ?? 0) * radians;
+  const east = Math.sin(angle) * Math.cos(gamma);
+  const north = Math.cos(angle) * Math.cos(beta) + Math.sin(angle) * Math.sin(beta) * Math.sin(gamma);
+  if (Math.hypot(east, north) < 0.25) return null;
+  return Math.atan2(east, north) / radians - event.alpha;
+}
+
 async function convertLocationGps(latlng, isCurrent) {
   try {
     return await convertGps(latlng);
@@ -20,23 +46,54 @@ export function initLocation(drawer, attachLocationAvatar) {
   let locationRequest = 0,
     locationWatchGeneration = 0,
     userHeading = null,
+    lastCompassTime = -Infinity,
+    lastHeadingTime = 0,
+    pendingHeading = null,
     orientationListening = false,
     orientationPermissionPending = false;
 
-  function updateLocationHeading(heading) {
-    if (!Number.isFinite(heading)) return;
-    userHeading = (heading + 360) % 360;
-    if (locationNode) {
-      locationNode.style.setProperty('--heading', `${userHeading}deg`);
-      locationNode.classList.add('has-heading');
+  function renderHeading() {
+    if (!locationNode || userHeading === null) return;
+    locationNode.style.setProperty('--heading', `${userHeading}deg`);
+    locationNode.classList.add('has-heading');
+  }
+
+  function updateLocationHeading(heading, now) {
+    if (userHeading === null || now - lastHeadingTime > 1000) {
+      userHeading = heading;
+    } else {
+      // 按最短角度平滑过渡，跨过正北时保持旋转方向连续。
+      const delta = headingDelta(userHeading, heading);
+      const weight = 1 - Math.exp(-(now - lastHeadingTime) / 140);
+      userHeading += delta * weight;
     }
+    lastHeadingTime = now;
+    renderHeading();
   }
 
   function onLocationOrientation(event) {
-    if (Number.isFinite(event.webkitCompassHeading)) updateLocationHeading(event.webkitCompassHeading);
-    else if (event.absolute && Number.isFinite(event.alpha)) updateLocationHeading(360 - event.alpha);
-    else return;
+    const heading = compassHeading(event);
+    if (!Number.isFinite(heading)) return;
+    const now = performance.now();
+    // 单次大幅跳变需下一次读数确认，避免磁场干扰造成箭头突跳。
+    const suddenTurn = now - lastCompassTime < 300 && Math.abs(headingDelta(userHeading, heading)) > 60;
+    const confirmed = pendingHeading !== null && Math.abs(headingDelta(pendingHeading, heading)) < 25;
+    if (suddenTurn && !confirmed) {
+      pendingHeading = heading;
+      return;
+    }
+    pendingHeading = null;
+    // 首次取得罗盘读数时，直接替换临时的 GPS 行进方向。
+    if (lastCompassTime === -Infinity) userHeading = null;
+    lastCompassTime = now;
+    updateLocationHeading(heading, now);
     window.removeEventListener('click', requestOrientationPermission, { capture: true });
+  }
+
+  function updateGpsHeading({ heading, speed }) {
+    const now = performance.now();
+    if (now - lastCompassTime < 3000 || !Number.isFinite(heading) || !(speed >= 1)) return;
+    updateLocationHeading(heading, now);
   }
 
   function enableLocationOrientation(fromButton = false) {
@@ -82,14 +139,13 @@ export function initLocation(drawer, attachLocationAvatar) {
     if (innerWidth <= 700) centerAboveDrawer(point);
   }
 
-  function showUserLocation(point, heading) {
-    if (Number.isFinite(heading)) updateLocationHeading(heading);
+  function showUserLocation(point) {
     if (!locationMarker) {
       locationNode = document.createElement('div');
       locationNode.className = 'user-location';
       locationNode.innerHTML = '<span class="user-heading"></span><span class="user-dot"></span>';
       attachLocationAvatar(locationNode);
-      if (userHeading !== null) updateLocationHeading(userHeading);
+      renderHeading();
       locationMarker = new AMap.Marker({
         position: point,
         content: locationNode,
@@ -193,8 +249,8 @@ export function initLocation(drawer, attachLocationAvatar) {
       async position => {
         if (!isCurrent() || converting) return;
         converting = true;
-        const { latitude, longitude, heading } = position.coords;
-        if (Number.isFinite(heading)) updateLocationHeading(heading);
+        const { latitude, longitude } = position.coords;
+        updateGpsHeading(position.coords);
         let coordinates;
         try {
           coordinates = await convertLocationGps([latitude, longitude], isCurrent);
@@ -208,7 +264,7 @@ export function initLocation(drawer, attachLocationAvatar) {
         const [lat, lng] = coordinates;
         const point = [lng, lat];
         lastUserLocation = point;
-        showUserLocation(point, heading);
+        showUserLocation(point);
         if (centerNext) {
           try {
             focusMap(point, 17);
@@ -235,6 +291,8 @@ export function initLocation(drawer, attachLocationAvatar) {
     window.removeEventListener('deviceorientationabsolute', onLocationOrientation);
     window.removeEventListener('deviceorientation', onLocationOrientation);
     orientationListening = false;
+    lastCompassTime = -Infinity;
+    pendingHeading = null;
     window.removeEventListener('click', requestOrientationPermission, { capture: true });
   });
 
@@ -254,9 +312,10 @@ export function initLocation(drawer, attachLocationAvatar) {
       async position => {
         try {
           if (request !== locationRequest) return;
+          updateGpsHeading(position.coords);
           const [lat, lng] = await convertGps([position.coords.latitude, position.coords.longitude]);
           if (request !== locationRequest) return;
-          showUserLocation([lng, lat], position.coords.heading);
+          showUserLocation([lng, lat]);
           if (!initialCenterPending) return;
           initialCenterPending = false;
           centerOnUserRadius([lng, lat]);
