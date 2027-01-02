@@ -2,11 +2,12 @@ import { map, AMap } from './amap.js';
 import { state } from './state.js';
 import { itemTitle } from './annotations.js';
 import { itemColor } from './palette.js';
+import { pointZoom, pointZoomForView } from './point-zoom.js';
 
 const zoomLevels = {
   area: { label: 12, fraction: 1 / 2 },
   building: { label: 15, fraction: 1 / 3 },
-  point: { maxSpanMeters: 600, label: 17, focus: 18 },
+  point: pointZoom,
 };
 
 // 标注保存为 [纬度, 经度]，只有传给高德时才交换顺序。
@@ -136,7 +137,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     });
     labels.point.push({ marker, node });
     const getFocus = () => {
-      const target = zoomLevels.point.focus;
+      const target = pointZoomForView(map);
       if (editor.mode === 'point' && map.getZoom() < target) {
         return () => focusMap(toMapPoint(item.latlng), target);
       }
