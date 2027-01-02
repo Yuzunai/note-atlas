@@ -199,6 +199,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
   function buildLayer(items, broadcast) {
     const layer = [];
     items.forEach((item, index) => {
+      if (editor.isEditingOutline(item, broadcast)) return;
       if (broadcast && !Array.isArray(item.latlng)) return;
       const canEdit = broadcast ? state.user?.role === 'admin' : Boolean(state.user);
       const open = canEdit

@@ -23,7 +23,8 @@
   border-radius: 7px;
   font-size: 11px;
 }
-.drawing-vertex {
+.drawing-vertex,
+.drawing-midpoint {
   width: 32px;
   height: 32px;
   display: grid;
@@ -43,6 +44,39 @@
 }
 .drawing-vertex:active {
   cursor: grabbing;
+}
+.drawing-vertex.selected::before {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+.drawing-midpoint {
+  width: 24px;
+  height: 24px;
+  border: 1px solid #78937e;
+  border-radius: 50%;
+  background: white;
+  color: #304b38;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 4px #1a251d55;
+}
+.drawbar #remove-vertex {
+  color: #b75546;
+}
+.drawbar #remove-vertex:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#edit-outline {
+  flex-shrink: 0;
+  padding: 0 10px;
+  border: 1px solid #78937e;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
 }
 .drawbar {
   position: absolute;

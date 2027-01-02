@@ -1,8 +1,9 @@
 import { map, AMap } from './amap.js';
 import { selectedColor } from './palette.js';
 
-export function createDrawingPreview() {
+export function createDrawingPreview({ select, insert } = {}) {
   const handles = [];
+  const midpoints = [];
   let outline = null;
 
   function updateOutline(vertices) {
@@ -24,10 +25,36 @@ export function createDrawingPreview() {
     map.add(outline);
   }
 
+  function midpoint(vertices, index) {
+    const [lat, lng] = vertices[index];
+    const [nextLat, nextLng] = vertices[(index + 1) % vertices.length];
+    return [(lat + nextLat) / 2, (lng + nextLng) / 2];
+  }
+
+  function createMidpoint(vertices, index) {
+    const node = document.createElement('div');
+    node.className = 'drawing-midpoint';
+    node.title = '在此边插入顶点';
+    node.textContent = '+';
+    const marker = new AMap.Marker({
+      position: midpoint(vertices, index).reverse(),
+      content: node,
+      anchor: 'center',
+      offset: new AMap.Pixel(0, 0),
+      bubble: false,
+      zIndex: 170,
+    });
+    marker.on('click', () => {
+      if (midpoints[index] === marker) insert(index, midpoint(vertices, index));
+    });
+    map.add(marker);
+    return marker;
+  }
+
   function createHandle(vertices, index) {
     const node = document.createElement('div');
     node.className = 'drawing-vertex';
-    node.title = '拖动调整顶点';
+    node.title = select ? '点击选中，拖动调整顶点' : '拖动调整顶点';
     const [lat, lng] = vertices[index];
     const marker = new AMap.Marker({
       position: [lng, lat],
@@ -43,7 +70,20 @@ export function createDrawingPreview() {
       const position = marker.getPosition();
       vertices[index] = [position.getLat(), position.getLng()];
       updateOutline(vertices);
+      if (insert) {
+        const previous = (index + vertices.length - 1) % vertices.length;
+        midpoints[previous].setPosition(midpoint(vertices, previous).reverse());
+        midpoints[index].setPosition(midpoint(vertices, index).reverse());
+      }
     };
+    if (select) {
+      const selectVertex = () => {
+        if (handles[index] === marker) select(index);
+      };
+      marker.on('mousedown', selectVertex);
+      marker.on('touchstart', selectVertex);
+      marker.on('dragstart', selectVertex);
+    }
     marker.on('dragging', moveVertex);
     marker.on('dragend', moveVertex);
     map.add(marker);
@@ -55,11 +95,22 @@ export function createDrawingPreview() {
     outline = null;
     while (handles.length > vertices.length) map.remove(handles.pop());
     while (handles.length < vertices.length) handles.push(createHandle(vertices, handles.length));
-    for (const marker of handles) {
+    handles.forEach((marker, index) => {
+      const [lat, lng] = vertices[index];
+      marker.setPosition([lng, lat]);
       marker.getContent().style.setProperty('--vertex-color', selectedColor);
+    });
+    if (insert) {
+      while (midpoints.length > vertices.length) map.remove(midpoints.pop());
+      while (midpoints.length < vertices.length) midpoints.push(createMidpoint(vertices, midpoints.length));
+      midpoints.forEach((marker, index) => marker.setPosition(midpoint(vertices, index).reverse()));
     }
     if (vertices.length) updateOutline(vertices);
   }
 
-  return { update };
+  function selectHandle(index) {
+    handles.forEach((marker, i) => marker.getContent().classList.toggle('selected', i === index));
+  }
+
+  return { update, select: selectHandle };
 }

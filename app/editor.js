@@ -1,6 +1,7 @@
 import { $, status } from './dom.js';
 import { map } from './amap.js';
 import { createDrawingPreview } from './drawing-preview.js';
+import { createOutlineEditor } from './outline-editor.js';
 import { state } from './state.js';
 import { apiRequest } from './api.js';
 import { ask } from '../dialogs.js';
@@ -8,12 +9,13 @@ import { newId, kindLabel } from './annotations.js';
 import { selectedColor } from './palette.js';
 import { hasNestedArea } from './geometry.js';
 
-export function initEditor(render, setColor) {
+export function initEditor(render, setColor, focusAnnotation) {
   let mode = 'point',
     editing = -1,
     vertices = [];
   const preview = createDrawingPreview();
-  // 个人标注使用数组下标，广播使用 ID。草稿只在保存后写回。
+  const outline = createOutlineEditor();
+  // 个人标注通过列表下标打开，保存时按 ID 找回原标注。
   let draft = {};
   let editingBroadcast = null;
 
@@ -26,12 +28,15 @@ export function initEditor(render, setColor) {
       editing < 0 ? `新建${kindLabel(draft)}标注` : `编辑${kindLabel(draft)}标注`;
     $('#modal-subtitle').textContent = '地图上显示文字、颜色和备注均可自定义';
     $('#delete').classList.toggle('hidden', editing < 0);
+    const saved = editing >= 0 || Boolean(editingBroadcast);
+    const polygon = ['area', 'building'].includes(draft.type) && draft.latlng?.length >= 3;
+    $('#edit-outline').hidden = !saved || !polygon;
     $('#modal').classList.remove('hidden');
     $('#title').focus();
   }
 
   function openEditor(index) {
-    if (!state.user) return;
+    if (!state.user || mode === 'outline') return;
     editingBroadcast = null;
     editing = index;
     draft = { ...state.items[index] };
@@ -39,7 +44,7 @@ export function initEditor(render, setColor) {
   }
 
   function openBroadcastEditor(item) {
-    if (state.user?.role !== 'admin') return;
+    if (state.user?.role !== 'admin' || mode === 'outline') return;
     editingBroadcast = item.id;
     editing = -1;
     draft = { ...item };
@@ -81,6 +86,7 @@ export function initEditor(render, setColor) {
   let lastDrawingClick = null;
 
   function addDrawingVertex(event) {
+    if (mode === 'outline') return true;
     if (!state.user || mode === 'point' || !event.lnglat || !$('#modal').classList.contains('hidden')) {
       return false;
     }
@@ -139,6 +145,17 @@ export function initEditor(render, setColor) {
 
   function finishDrawing() {
     if (!state.user) return;
+    if (mode === 'outline') {
+      const points = outline.vertices;
+      const others = [...state.items, ...state.broadcasts].filter(item => item.id !== draft.id);
+      if (draft.type === 'area' && hasNestedArea(points, others)) {
+        $('#drawhint').textContent = '区域不能重叠';
+        return;
+      }
+      draft.latlng = points;
+      returnToEditor();
+      return;
+    }
     if (vertices.length < 3) {
       $('#drawhint').textContent = '至少需要 3 个点';
       return;
@@ -163,6 +180,7 @@ export function initEditor(render, setColor) {
   function setMode(newMode) {
     if (!state.user && newMode !== 'point') return;
     cancelMapClick();
+    if (mode === 'outline') outline.stop();
     mode = newMode;
     vertices = [];
     updatePreview();
@@ -171,6 +189,8 @@ export function initEditor(render, setColor) {
       .forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
     const drawing = mode !== 'point';
     $('#drawbar').classList.toggle('hidden', !drawing);
+    $('#undo').hidden = mode === 'outline';
+    $('#remove-vertex').hidden = mode !== 'outline';
     if (map) {
       map.setStatus({ doubleClickZoom: !drawing });
       render(false);
@@ -178,7 +198,9 @@ export function initEditor(render, setColor) {
     $('#hint').textContent = state.user
       ? mode === 'point'
         ? '点击地图放置点位；可自定义显示文字、颜色和备注。'
-        : '点击添加顶点，拖动圆点调整轮廓。至少选 3 个点，再点“完成”。'
+        : mode === 'outline'
+          ? '拖动圆点调整轮廓，点加号插入顶点，选中圆点后可删除。'
+          : '点击添加顶点，拖动圆点调整轮廓。至少选 3 个点，再点“完成”。'
       : '登录后可新建和编辑标注；当前为只读浏览。';
   }
 
@@ -192,7 +214,23 @@ export function initEditor(render, setColor) {
     updatePreview();
   };
 
-  $('#cancel-draw').onclick = () => setMode('point');
+  $('#edit-outline').onclick = () => {
+    if (!state.user || !map || $('#edit-outline').hidden) return;
+    $('#modal').classList.add('hidden');
+    setMode('outline');
+    outline.start(draft);
+    focusAnnotation(draft);
+  };
+
+  function returnToEditor() {
+    setMode('point');
+    $('#modal').classList.remove('hidden');
+  }
+
+  $('#cancel-draw').onclick = () => {
+    if (mode === 'outline') returnToEditor();
+    else setMode('point');
+  };
   $('#save').onclick = async () => {
     if (!state.user) return;
     const title = $('#title').value.trim() || kindLabel(draft);
@@ -213,8 +251,11 @@ export function initEditor(render, setColor) {
       }
       return;
     }
-    if (editing >= 0) state.items[editing] = next;
-    else state.items.push(next);
+    if (editing >= 0) {
+      const index = state.items.findIndex(item => item.id === draft.id);
+      if (index < 0) return;
+      state.items[index] = next;
+    } else state.items.push(next);
     editing = -1;
     draft = {};
     $('#modal').classList.add('hidden');
@@ -240,6 +281,7 @@ export function initEditor(render, setColor) {
   };
 
   function closeEditor() {
+    if (mode === 'outline') setMode('point');
     editingBroadcast = null;
     editing = -1;
     draft = {};
@@ -252,6 +294,7 @@ export function initEditor(render, setColor) {
 
   function refreshPreviewColor() {
     if (mode !== 'point' && vertices.length) updatePreview();
+    if (mode === 'outline') outline.refreshColor();
   }
 
   let mapClickTimer = null;
@@ -301,6 +344,8 @@ export function initEditor(render, setColor) {
     refreshPreviewColor,
     bindMapClicks,
     setOverlayGesture,
+    isEditingOutline: (item, broadcast) =>
+      mode === 'outline' && item.id === draft.id && broadcast === Boolean(editingBroadcast),
     get mode() {
       return mode;
     },
