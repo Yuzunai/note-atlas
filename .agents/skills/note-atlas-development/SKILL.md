@@ -1,37 +1,23 @@
 ---
 name: note-atlas-development
-description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调整配置或文档、迁移数据和部署服务时使用。涵盖高德地图主应用、独立管理端、Go API、SQLite、MariaDB 和 Docker Compose，以及本地提交和任务结束后的历史整理。"
+description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调整配置或文档时使用。涵盖高德地图主应用、独立管理端和 Go API。"
 ---
 
-# 笔记地图项目开发与部署
+# 笔记地图项目开发
 
 ## 输入与范围
 
 从仓库根目录执行下列命令。先运行 `git status --short`，区分已有改动和本次任务。根据用户描述、截图、访问端口和涉及的接口定位模块。
 
-**每次完成修改后创建本地 Git 提交，不执行 `git push`。** 功能、修复、配置、文档和技能文件都适用。纯咨询或没有文件差异时无需空提交。
+涉及本地提交、分阶段提交和未推送历史整理时，读取 [git-commit](../git-commit/SKILL.md)。跨模块任务先简述阶段与验证方式，按依赖顺序推进。
 
-## 提交与任务边界
-
-- 小任务将同一目标的相关修改一起验证、提交。大任务必须按下方规则分阶段提交，供用户查看时间线。
-- 用户继续反馈同一功能的缺陷或调整要求时，继续创建提交，保留此前记录供用户检查。
-- 只有用户未继续反馈上一轮问题，并开始提出独立的新任务时，才将上一轮视为完成。推送与否不决定任务是否完成。单纯询问进度、查看差异或暂停对话不会触发合并。
-- 开始独立新任务前，检查远端状态和提交归属。按任务分别整理上一轮由助手创建、尚未推送的连续相关提交。同一任务的阶段提交和后续修正合并为一次，独立的流程规范修改单独保留。验证整理前后文件树一致并报告新哈希。只有一条时无需合并。
-- 保留用户已有改动和其他提交。已发布历史未经用户授权不得改写。无法确认提交归属或发布状态时保留历史。
-- 不自动执行 `git push`。纯咨询或没有文件差异时无需空提交。
-
-## 大任务分阶段提交
-
-1. 跨多个功能模块、涉及前后端协作或能分成多个独立验证步骤的重构，按大任务处理。动手前简述阶段及验证方式，按依赖顺序推进。
-2. 每个阶段围绕一个可独立审查的目标。相关实现、调用方和必要的构建配置一起提交，保证该阶段可构建。不要按文件、单行微调或每次保存拆分。
-3. 每完成一个阶段，先运行对应的测试或构建，检查暂存差异，立即创建本地提交，再进入下一阶段。不要等整个任务完成后才统一提交。若两个步骤必须一起才能运行，将它们作为同一阶段。
-4. 交付时按顺序列出每个阶段的短哈希、涉及的模块或文件和验证结果。当前任务的提交保留在时间线上，直到满足上方独立新任务的合并条件。询问提交、调整拆分方式和补充同一任务的反馈都不触发合并。
+部署或切库时读取 [note-atlas-deployment](../note-atlas-deployment/SKILL.md)。
 
 ## 节省 token
 
 - 按下表确定入口，用 `rg -n` 搜索相关符号、接口或文案，只读命中附近的代码。默认跳过依赖、构建产物和数据目录。复用已读内容，文件变化后优先查看差异。
 - 先验证受影响的模块。共享接口变更要检查对应调用方，失败时按线索扩大范围。保留命令退出状态，只提取关键错误和必要上下文，避免重复输出完整日志。
-- 用中文简报结论，按下方交付清单报告结果，省略大段代码和重复说明。节省 token 不得省略必要测试、差异审查或本地提交。
+- 用中文简报结果、验证情况和遗留问题。节省 token 不得省略必要测试、差异审查或本地提交。
 
 ## 项目架构
 
@@ -66,37 +52,12 @@ description: "在笔记地图 NoteAtlas 仓库开发功能、修复问题、调�
 | 管理端开发 | 运行 `npm --prefix admin ci` 和 `npm run admin:dev`。开发端口为 5174，默认代理到 8082，使用 `npm run admin:api` 启动管理 API。 |
 | 构建 | 主应用使用 `npm run build`，管理端使用 `npm run admin:build`，主后端使用 `go -C backend build -o /tmp/note-atlas .`，管理后端使用 `go -C admin-backend build -o /tmp/note-atlas-admin .`。 |
 
-## Linux 与 Docker 部署
-
-按任务范围选择部署方式。仅修改文档或技能文件时无需重启服务。
-
-1. 配置根目录 `.env` 中的 `AMAP_KEY`、`AMAP_SECURITY_CODE`。Compose 合并 `compose.base.yml` 与选定数据库配置。`DATABASE_DRIVER=sqlite` 读写 `./data/note-atlas.sqlite`，不启动 MariaDB。`DATABASE_DRIVER=mariadb` 需要 `MARIADB_ROOT_PASSWORD` 和 `DB_PASSWORD`，应用使用非 root 的 `DB_USER`。切换前备份数据，切换后运行 `docker compose up -d --remove-orphans` 移除旧服务容器。两库不会自动同步。留空 `ADMIN_PASSWORD` 时，身份服务生成密码并保存在持久卷中。
-2. 首次部署执行 `docker compose up -d --build`。仅更新主应用或 Go 时执行 `docker compose up -d --build note-atlas`，仅更新管理端时执行 `docker compose up -d --build --no-deps admin`。
-3. 使用 `docker compose ps` 查看服务状态。主应用在 `http://localhost:8000/`，健康检查路径为 `/healthz`，管理端在 `http://localhost:8001/`。MariaDB 仅在容器网络内提供服务。
-4. 需要带数据切库时，先按 `backend/README.md` 的“双向迁移与切库”操作，再改驱动。使用 `scripts/migrate-db.sh to-sqlite` 或 `to-mariadb`，先加 `--dry-run` 统计源库，备份并停写后迁移。`--replace` 会整体覆盖已有业务数据，仅在用户授权覆盖时使用。维护新表或字段时同步更新 `server/migrate.go`。MariaDB 数据绑定到 `./data/${DB_NAME:-note_atlas}`，保留 `identity-data` 卷。
-
-Linux 原生部署时，构建主应用和 Go 后端，设置 `STATIC_DIR` 指向主应用 `dist/` 的绝对路径，在配置目录启动 Go 二进制。需要管理端时，独立构建并用 Nginx 托管 `admin/dist/`，将代理上游改为实际 Go 地址，例如 `127.0.0.1:8080`。
-
 ## 身份服务
 
 账号和签名私钥仅由 `identity/` 管理。主 API 使用 RS256 公钥验证及会话检查，后台代理身份管理接口。升级已有账号前按 `identity/README.md` 离线迁移。地图库迁移仅处理地图表。
-
-## 提交与交付
-
-1. 检查 `git diff`，按路径暂存本次修改。同一文件有他人改动时，用 `git add -p` 选择相关片段。
-2. 查看 `git diff --cached`，确保提交范围准确。保留用户预先暂存的内容，必要时用 `git commit --only` 限定完整属于本次任务的文件。
-3. 使用 Conventional Commits 创建本地提交，格式为 `type(scope): 描述`，scope 可省略。描述使用简洁中文。常用类型为 `feat`、`fix`、`docs`、`refactor`、`test`、`build`、`ci`、`chore`、`perf`、`style`。破坏性变更使用 `!` 或 `BREAKING CHANGE:` 提交尾注说明。示例 `git commit -m "fix(map): 修复移动端抽屉收起"`。运行 `git status --short` 和 `git log -1 --oneline` 核对结果。禁止自动推送。
-4. 向用户说明实际改动、构建或部署情况、尚未验证的部分和提交短哈希。若提交受阻，说明原因及剩余改动。
-
-## 查看修改与开发过程
-
-- 用 `git diff` 查看未暂存修改，用 `git diff --cached` 查看暂存修改。
-- 用 `git log --oneline` 查看提交列表，用 `git show <提交哈希>` 查看逐行差异，用 `git show --stat <提交哈希>` 查看涉及文件和修改量。
-- 交付时报告提交短哈希，方便用户在 GitHub 或本地查看最终差异。同一任务合并提交后，历史只保留该提交相对父提交的净变化。
-- 同一轮反馈中的本地提交供用户查看。开始独立新任务时按上文规则整理上一轮历史。合并后原临时提交不再出现在普通日志中，短期内可通过 `git reflog` 查找。
 
 ## 使用示例
 
 用户请求「登录时隐藏邀请码，注册时再显示。」
 
-检查主应用的表单模式切换和标签样式，保留后端注册校验。若需更新运行中的应用，只重建 `note-atlas`。完成后提交相关文件并报告提交号。
+检查主应用的表单模式切换和后端注册校验，按 git-commit 技能提交相关修改。
