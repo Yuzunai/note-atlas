@@ -256,10 +256,6 @@
   .row-edit {
     opacity: 1;
   }
-  .drawer-head > div:last-child {
-    display: flex;
-    gap: 5px;
-  }
   .export {
     padding: 7px 9px;
   }
