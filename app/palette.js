@@ -5,6 +5,7 @@ import { state } from './state.js';
 import { itemColor as resolveColor } from './annotations.js';
 import { DELIVERY_LEVELS, defaultDeliveryPalette, upgradeDeliveryPalette } from './delivery-colors.js';
 import { createCustomColorCache } from './custom-color-cache.js';
+import { colorTitle } from './color-name.js';
 
 const BASE_COLORS = defaultDeliveryPalette();
 const NORMAL_COLOR = DELIVERY_LEVELS.find(level => level.label === '普通').color;
@@ -35,10 +36,6 @@ export { selectedColor };
 
 export function initPalette(onColorChange) {
   const customColors = createCustomColorCache(() => sessionStorage);
-  function colorLevelText(color) {
-    const level = DELIVERY_LEVELS[colors.findIndex(entry => entry.toLowerCase() === color.toLowerCase())];
-    return level ? `${level.label} · 效率${level.reference}` : '自定义';
-  }
   let defaultColor = selectedColor;
   let colorUpdatedAt = 0;
   let colorDirty = false;
@@ -175,8 +172,8 @@ export function initPalette(onColorChange) {
       defaultColor = c;
       queueColorSettings();
     }
-    $('#color-level').textContent = colorLevelText(c);
-    $('#draw-color-level').textContent = colorLevelText(defaultColor);
+    $('#color-name').textContent = colorTitle(c);
+    $('#draw-color-name').textContent = colorTitle(defaultColor);
     $('#edit-default-color').style.setProperty('--default-color', c);
     document
       .querySelectorAll('#draw-palette button[data-color], #palette button[data-color]')
