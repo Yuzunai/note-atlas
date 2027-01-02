@@ -28,7 +28,7 @@ async function enter(user) {
   document.querySelector('#dashboard').classList.remove('hidden');
   document.querySelector('#account-label').textContent =
     `${user.username} · ${user.role === 'superadmin' ? '顶级管理员' : '管理员'}`;
-  await Promise.all([loadUsers(), loadInvites()]);
+  await Promise.all([loadUsers(1), loadInvites(1)]);
 }
 
 document.querySelector('#login-form').onsubmit = async event => {

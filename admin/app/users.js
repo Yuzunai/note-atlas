@@ -1,5 +1,6 @@
 import { ask } from '../dialogs.js';
 import { api } from './api.js';
+import { initPagination } from './pagination.js';
 import { date, esc, tell } from './ui.js';
 
 export function initUsers(getCurrentUser) {
@@ -24,12 +25,11 @@ export function initUsers(getCurrentUser) {
     </tr>`;
   }
 
-  async function loadUsers() {
-    const response = await api('/api/admin/users');
+  const loadUsers = initPagination('#user-pages', '/api/admin/users', response => {
     users = response.users;
     document.querySelector('#user-list').innerHTML =
       users.map(renderUser).join('') || '<tr><td colspan="5" class="empty">暂时没有注册用户</td></tr>';
-  }
+  });
 
   document.querySelector('#user-list').onclick = async event => {
     const button = event.target.closest('[data-action]');

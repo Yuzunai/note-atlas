@@ -1,5 +1,6 @@
 import { ask } from '../dialogs.js';
 import { api } from './api.js';
+import { initPagination } from './pagination.js';
 import { date, esc, tell } from './ui.js';
 
 // 展示状态和操作按钮共用同一判断，撤销、过期、用尽按此顺序优先显示。
@@ -26,13 +27,12 @@ function inviteRow(item) {
   </tr>`;
 }
 
-async function loadInvites() {
-  const { invites } = await api('/api/admin/invites');
-  document.querySelector('#invite-list').innerHTML =
-    invites.map(inviteRow).join('') || '<tr><td colspan="5" class="empty">还没有邀请码</td></tr>';
-}
-
 export function initInvites() {
+  const loadInvites = initPagination('#invite-pages', '/api/admin/invites', ({ invites }) => {
+    document.querySelector('#invite-list').innerHTML =
+      invites.map(inviteRow).join('') || '<tr><td colspan="5" class="empty">还没有邀请码</td></tr>';
+  });
+
   document.querySelector('#invite-form').onsubmit = async event => {
     event.preventDefault();
     try {
@@ -40,7 +40,7 @@ export function initInvites() {
         maxUses: Number(document.querySelector('#invite-uses').value),
         expiresInHours: Number(document.querySelector('#invite-hours').value),
       });
-      await loadInvites();
+      await loadInvites(1);
       tell('邀请码已生成');
     } catch (error) {
       tell(error.message, true);

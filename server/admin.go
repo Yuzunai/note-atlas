@@ -21,13 +21,13 @@ func handleAdminAPI(w http.ResponseWriter, r *http.Request, current user) {
 	switch r.URL.Path {
 	case "/api/admin/users":
 		if r.Method == http.MethodGet {
-			listAdminUsers(w)
+			listAdminUsers(w, r)
 			return
 		}
 	case "/api/admin/invites":
 		switch r.Method {
 		case http.MethodGet:
-			listInvites(w)
+			listInvites(w, r)
 			return
 		case http.MethodPost:
 			createInvite(w, r, current)
@@ -51,29 +51,15 @@ func handleAdminAPI(w http.ResponseWriter, r *http.Request, current user) {
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "后台接口不存在"})
 }
 
-func listAdminUsers(w http.ResponseWriter) {
-	rows, err := db.Query("SELECT id,username,role,disabled,created_at FROM users WHERE deleted_at=0 ORDER BY created_at DESC")
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": "读取用户列表失败"})
-		return
-	}
-	defer rows.Close()
-	users := make([]adminUserRecord, 0)
-	for rows.Next() {
-		var item adminUserRecord
-		var disabled int
-		if err = rows.Scan(&item.ID, &item.Username, &item.Role, &disabled, &item.CreatedAt); err != nil {
-			writeJSON(w, 500, map[string]string{"error": "读取用户列表失败"})
-			return
-		}
-		item.Disabled = disabled != 0
-		users = append(users, item)
-	}
-	if err = rows.Err(); err != nil {
-		writeJSON(w, 500, map[string]string{"error": "读取用户列表失败"})
-		return
-	}
-	writeJSON(w, 200, map[string]any{"users": users})
+func listAdminUsers(w http.ResponseWriter, r *http.Request) {
+	listAdminRecords(w, r, "users", "users", "id,username,role,disabled,created_at", "id",
+		func(rows *sql.Rows) (adminUserRecord, error) {
+			var item adminUserRecord
+			var disabled int
+			err := rows.Scan(&item.ID, &item.Username, &item.Role, &disabled, &item.CreatedAt)
+			item.Disabled = disabled != 0
+			return item, err
+		})
 }
 
 // 修改账号前校验目标角色和操作者权限，避免普通管理员越权管理其他管理员。

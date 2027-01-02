@@ -2,6 +2,7 @@ package noteatlas
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"net/http"
 	"net/url"
@@ -15,32 +16,22 @@ type inviteRequest struct {
 
 type inviteRecord struct {
 	Code      string `json:"code"`
-	CreatedAt int64  `json:"createdAt"`
+	CreatedAt int64  `json:"createdAt,omitempty"`
 	ExpiresAt int64  `json:"expiresAt"`
 	MaxUses   int    `json:"maxUses"`
 	UsedCount int    `json:"usedCount"`
 	Revoked   bool   `json:"revoked"`
 }
 
-func listInvites(w http.ResponseWriter) {
-	rows, err := db.Query("SELECT code,created_at,expires_at,max_uses,used_count,revoked FROM invite_codes WHERE deleted_at=0 ORDER BY created_at DESC")
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": "读取邀请码失败"})
-		return
-	}
-	defer rows.Close()
-	items := make([]inviteRecord, 0)
-	for rows.Next() {
-		var item inviteRecord
-		var revoked int
-		if err = rows.Scan(&item.Code, &item.CreatedAt, &item.ExpiresAt, &item.MaxUses, &item.UsedCount, &revoked); err != nil {
-			writeJSON(w, 500, map[string]string{"error": "读取邀请码失败"})
-			return
-		}
-		item.Revoked = revoked != 0
-		items = append(items, item)
-	}
-	writeJSON(w, 200, map[string]any{"invites": items})
+func listInvites(w http.ResponseWriter, r *http.Request) {
+	listAdminRecords(w, r, "invites", "invite_codes", "code,expires_at,max_uses,used_count,revoked", "code",
+		func(rows *sql.Rows) (inviteRecord, error) {
+			var item inviteRecord
+			var revoked int
+			err := rows.Scan(&item.Code, &item.ExpiresAt, &item.MaxUses, &item.UsedCount, &revoked)
+			item.Revoked = revoked != 0
+			return item, err
+		})
 }
 
 func createInvite(w http.ResponseWriter, r *http.Request, current user) {

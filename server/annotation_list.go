@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 )
 
@@ -18,16 +17,8 @@ type annotationPage struct {
 
 func readAnnotationList(w http.ResponseWriter, r *http.Request, current user) {
 	params := r.URL.Query()
-	page, size := 1, 10
-	var err error
-	if params.Has("page") {
-		page, err = strconv.Atoi(params.Get("page"))
-	}
-	if err == nil && params.Has("pageSize") {
-		size, err = strconv.Atoi(params.Get("pageSize"))
-	}
-	if err != nil || page < 1 || size < 1 || size > 100 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "分页参数不正确"})
+	page, size, ok := pageParams(w, r, 10)
+	if !ok {
 		return
 	}
 	result, err := queryAnnotationPage(r, current, strings.TrimSpace(params.Get("q")), page, size)
@@ -83,7 +74,7 @@ func queryAnnotationPage(r *http.Request, current user, search string, page, siz
 	if version := knownVersion(params, "broadcastUpdatedAt"); current.Role == "admin" && version >= 0 && version != broadcast {
 		return result, errListVersion
 	}
-	result.Page = min(page, max(1, (result.Total+size-1)/size))
+	result.Page = lastAvailablePage(page, size, result.Total)
 	order := " ORDER BY a.position"
 	if current.Role == "admin" {
 		order = " ORDER BY a.owner='', a.position"

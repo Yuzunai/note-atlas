@@ -75,6 +75,10 @@ func initializeSQLiteSchema(database *sql.DB) error {
 			return err
 		}
 	}
+	if _, err = database.Exec(`CREATE INDEX IF NOT EXISTS users_active_order ON users(deleted_at,created_at DESC,id DESC);
+		CREATE INDEX IF NOT EXISTS invites_active_order ON invite_codes(deleted_at,created_at DESC,code DESC);`); err != nil {
+		return err
+	}
 	return detachSQLiteMaps(database)
 }
 
