@@ -44,6 +44,10 @@
   background: conic-gradient(#d94f45, #ffb800, #25865b, #3979d5, #9252c7, #d94f45);
   cursor: pointer;
 }
+.custom-color-picker.has-custom,
+.sheet .custom-color-picker.has-custom {
+  background: var(--custom-color);
+}
 .custom-color-picker.sel,
 .sheet .custom-color-picker.sel {
   background: var(--custom-color);

@@ -4,6 +4,7 @@ import { apiRequest } from './api.js';
 import { state } from './state.js';
 import { itemColor as resolveColor } from './annotations.js';
 import { DELIVERY_LEVELS, defaultDeliveryPalette, upgradeDeliveryPalette } from './delivery-colors.js';
+import { createCustomColorCache } from './custom-color-cache.js';
 
 const BASE_COLORS = defaultDeliveryPalette();
 const NORMAL_COLOR = DELIVERY_LEVELS.find(level => level.label === '普通').color;
@@ -33,10 +34,15 @@ export function itemColor(item) {
 export { selectedColor };
 
 export function initPalette(onColorChange) {
+  const customColors = createCustomColorCache(() => sessionStorage);
   let defaultColor = selectedColor;
   let colorUpdatedAt = 0;
   let colorDirty = false;
   let colorSaving = false;
+
+  function customColorKey(id) {
+    return `note-atlas-custom-color:${encodeURIComponent(state.user?.username || 'guest')}:${id}`;
+  }
 
   function colorKey() {
     return state.user ? `note-atlas-colors:user:${encodeURIComponent(state.user.username)}` : null;
@@ -178,9 +184,14 @@ export function initPalette(onColorChange) {
       const picker = document.querySelector(`#${id} .custom-color-picker`);
       if (!picker) continue;
       const custom = !colors.some(color => color.toLowerCase() === value.toLowerCase());
-      picker.classList.toggle('sel', custom);
-      picker.style.setProperty('--custom-color', custom ? value : 'transparent');
-      picker.querySelector('input').value = value;
+      const key = customColorKey(id);
+      if (state.user && custom) customColors.set(key, value);
+      const cached = customColors.get(key);
+      const inputColor = cached || value;
+      picker.classList.toggle('sel', custom && inputColor.toLowerCase() === value.toLowerCase());
+      picker.classList.toggle('has-custom', Boolean(cached));
+      picker.style.setProperty('--custom-color', inputColor);
+      picker.querySelector('input').value = inputColor;
     }
     onColorChange();
   }
@@ -204,7 +215,19 @@ export function initPalette(onColorChange) {
     input.type = 'color';
     input.disabled = !state.user;
     input.setAttribute('aria-label', '自定义颜色');
-    input.onchange = () => setColor(input.value, el.id === 'draw-palette');
+    input.onclick = event => {
+      const cached = customColors.get(customColorKey(el.id));
+      const current = el.id === 'draw-palette' ? defaultColor : selectedColor;
+      // 再次选择已缓存的颜色时直接使用，已选中时打开取色器调整。
+      if (cached && cached.toLowerCase() !== current.toLowerCase()) {
+        event.preventDefault();
+        setColor(cached, el.id === 'draw-palette');
+      }
+    };
+    input.onchange = () => {
+      customColors.set(customColorKey(el.id), input.value);
+      setColor(input.value, el.id === 'draw-palette');
+    };
     picker.append(input);
     el.append(picker);
   }
