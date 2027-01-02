@@ -3,17 +3,10 @@ import { $ } from './dom.js';
 import { apiRequest } from './api.js';
 import { state } from './state.js';
 import { itemColor as resolveColor } from './annotations.js';
+import { DELIVERY_LEVELS, defaultDeliveryPalette, upgradeDeliveryPalette } from './delivery-colors.js';
 
-const BASE_COLORS = [
-  '#25865b',
-  '#d94f45',
-  '#d88a12',
-  '#6384bd',
-  '#9a70ae',
-  '#e56b4b',
-  '#454d45',
-  '#2589a8',
-];
+const BASE_COLORS = defaultDeliveryPalette();
+const NORMAL_COLOR = DELIVERY_LEVELS.find(level => level.label === '普通').color;
 
 function loadPalette() {
   try {
@@ -23,7 +16,7 @@ function loadPalette() {
       saved.length === BASE_COLORS.length &&
       saved.every(c => /^#[0-9a-f]{6}$/i.test(c))
     ) {
-      return saved;
+      return upgradeDeliveryPalette({ palette: saved, defaultColor: NORMAL_COLOR }).palette;
     }
   } catch {}
   return [...BASE_COLORS];
@@ -31,7 +24,7 @@ function loadPalette() {
 
 let colors = loadPalette();
 const savedDefaultColor = readStorage('note-atlas-default-color');
-let selectedColor = /^#[0-9a-f]{6}$/i.test(savedDefaultColor || '') ? savedDefaultColor : colors[0];
+let selectedColor = /^#[0-9a-f]{6}$/i.test(savedDefaultColor || '') ? savedDefaultColor : NORMAL_COLOR;
 
 export function itemColor(item) {
   return resolveColor(item, selectedColor);
@@ -112,12 +105,16 @@ export function initPalette(onColorChange) {
     colorUpdatedAt = remote.colorUpdatedAt || 0;
     colorDirty = false;
     if (validColorSettings(local) && local.dirty) {
-      applyColorSettings(local);
+      const settings = upgradeDeliveryPalette(local);
+      applyColorSettings(settings);
+      if (settings !== local) localStorage.setItem(key, JSON.stringify(settings));
       colorDirty = true;
       saveColorSettings();
     } else if (validColorSettings(remote.colorSettings)) {
-      applyColorSettings(remote.colorSettings);
-      localStorage.setItem(key, JSON.stringify({ ...remote.colorSettings, dirty: false }));
+      const settings = upgradeDeliveryPalette(remote.colorSettings);
+      applyColorSettings(settings);
+      localStorage.setItem(key, JSON.stringify({ ...settings, dirty: false }));
+      if (settings !== remote.colorSettings) queueColorSettings();
     } else if (validColorSettings(local)) {
       applyColorSettings(local);
       queueColorSettings();
@@ -129,15 +126,15 @@ export function initPalette(onColorChange) {
       } catch {}
       const legacy = {
         palette: palette || [...BASE_COLORS],
-        defaultColor: readStorage('note-atlas-default-color') || BASE_COLORS[0],
+        defaultColor: readStorage('note-atlas-default-color') || NORMAL_COLOR,
       };
       const claimed = readStorage('note-atlas-colors-legacy-owner');
       if (!claimed && validColorSettings(legacy)) {
-        applyColorSettings(legacy);
+        applyColorSettings(upgradeDeliveryPalette(legacy));
         localStorage.setItem('note-atlas-colors-legacy-owner', state.user.username);
         queueColorSettings();
       } else {
-        applyColorSettings({ palette: BASE_COLORS, defaultColor: BASE_COLORS[0] });
+        applyColorSettings({ palette: BASE_COLORS, defaultColor: NORMAL_COLOR });
       }
     }
   }
@@ -145,7 +142,7 @@ export function initPalette(onColorChange) {
   function resetColors() {
     colorDirty = false;
     colorUpdatedAt = 0;
-    applyColorSettings({ palette: BASE_COLORS, defaultColor: BASE_COLORS[0] });
+    applyColorSettings({ palette: BASE_COLORS, defaultColor: NORMAL_COLOR });
   }
 
   function acceptRemoteColors(remote) {
@@ -155,8 +152,10 @@ export function initPalette(onColorChange) {
       validColorSettings(remote.colorSettings)
     ) {
       colorUpdatedAt = remote.colorUpdatedAt;
-      applyColorSettings(remote.colorSettings);
-      localStorage.setItem(colorKey(), JSON.stringify({ ...remote.colorSettings, dirty: false }));
+      const settings = upgradeDeliveryPalette(remote.colorSettings);
+      applyColorSettings(settings);
+      localStorage.setItem(colorKey(), JSON.stringify({ ...settings, dirty: false }));
+      if (settings !== remote.colorSettings) queueColorSettings();
     }
   }
 
@@ -166,6 +165,11 @@ export function initPalette(onColorChange) {
       defaultColor = c;
       queueColorSettings();
     }
+    const level = DELIVERY_LEVELS[colors.findIndex(color => color.toLowerCase() === c.toLowerCase())];
+    $('#color-level').textContent = level?.label || '自定义';
+    $('#draw-color-level').textContent = DELIVERY_LEVELS[
+      colors.findIndex(color => color.toLowerCase() === defaultColor.toLowerCase())
+    ]?.label || '自定义';
     $('#edit-default-color').style.setProperty('--default-color', c);
     document
       .querySelectorAll('#draw-palette button[data-color], #palette button[data-color]')
@@ -175,11 +179,12 @@ export function initPalette(onColorChange) {
 
   function renderPalette(el) {
     el.innerHTML = '';
-    colors.forEach(c => {
+    colors.forEach((c, index) => {
       const b = document.createElement('button');
       b.dataset.color = c;
       b.style.background = c;
-      b.title = c;
+      b.title = `${DELIVERY_LEVELS[index].label} · ${c}`;
+      b.setAttribute('aria-label', b.title);
       b.onclick = () => setColor(c, el.id === 'draw-palette');
       el.append(b);
     });
@@ -202,11 +207,11 @@ export function initPalette(onColorChange) {
       const row = document.createElement('label');
       row.className = 'palette-edit-item';
       const name = document.createElement('span');
-      name.textContent = `颜色 ${i + 1}`;
+      name.textContent = DELIVERY_LEVELS[i].label;
       const input = document.createElement('input');
       input.type = 'color';
       input.value = c;
-      input.setAttribute('aria-label', `编辑颜色 ${i + 1}`);
+      input.setAttribute('aria-label', `编辑${DELIVERY_LEVELS[i].label}颜色`);
       input.oninput = () => {
         pendingPalette[i] = input.value;
         row.style.setProperty('--sample-color', input.value);
@@ -225,7 +230,7 @@ export function initPalette(onColorChange) {
     pendingPalette = [...BASE_COLORS];
     $('#palette-editor-modal').classList.add('hidden');
     colors = [...BASE_COLORS];
-    if (!colors.includes(defaultColor)) defaultColor = colors[0];
+    if (!colors.includes(defaultColor)) defaultColor = NORMAL_COLOR;
     selectedColor = defaultColor;
     refreshPalettes();
     queueColorSettings();

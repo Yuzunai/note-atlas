@@ -89,7 +89,7 @@
     </div>
     <div class="hint" id="hint">登录后可新建和编辑标注；当前为只读浏览。</div>
     <div class="color-row">
-      <span>默认颜色</span>
+      <span>默认颜色 · <span id="draw-color-level"></span></span>
       <div id="draw-palette"></div>
     </div>
     <div class="list-toolbar">
@@ -141,7 +141,7 @@
       <textarea id="note" placeholder="门禁、楼层、电梯、送达经验等" rows="3" maxlength="400"></textarea>
     </label>
     <div class="colors">
-      <span>标注颜色</span>
+      <span>标注颜色 · <span id="color-level"></span></span>
       <div id="palette"></div>
     </div>
     <div class="modal-actions">
@@ -157,7 +157,7 @@
     <div class="sheet-title">
       <div>
         <h2>编辑常用颜色</h2>
-        <p>修改后会更新标注颜色选项</p>
+        <p>按配送难度从低到高排列，可自定义每级颜色</p>
       </div>
       <button id="palette-editor-close" aria-label="关闭">×</button>
     </div>
