@@ -8,9 +8,15 @@ test('配送难度包含生产环境使用的金、绿、橙、红色', () => {
   assert.equal(new Set(palette).size, 8);
   assert.deepEqual(palette.slice(0, 2), ['#ffb800', '#25865b']);
   for (const [label, color] of [
-    ['特别容易', '#ffb800'], ['普通', '#25865b'],
-    ['极难', '#ff6600'], ['最高难度', '#d94f45'],
+    ['非常容易', '#ffb800'], ['比较容易', '#25865b'],
+    ['普通', '#3979d5'], ['很难', '#ff6600'], ['非常困难', '#d94f45'],
   ]) assert.equal(DELIVERY_LEVELS.find(level => level.label === label).color, color);
+  assert.deepEqual(DELIVERY_LEVELS.map(level => level.label), [
+    '非常容易', '比较容易', '容易', '普通', '稍难', '困难', '很难', '非常困难',
+  ]);
+  assert.deepEqual(DELIVERY_LEVELS.map(level => level.reference), [
+    '极高', '高', '较高', '一般', '偏低', '低', '很低', '极低',
+  ]);
 });
 
 test('上一版配送默认色板升级为装备品质配色', () => {

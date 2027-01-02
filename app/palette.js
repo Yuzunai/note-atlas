@@ -35,6 +35,10 @@ export { selectedColor };
 
 export function initPalette(onColorChange) {
   const customColors = createCustomColorCache(() => sessionStorage);
+  function colorLevelText(color) {
+    const level = DELIVERY_LEVELS[colors.findIndex(entry => entry.toLowerCase() === color.toLowerCase())];
+    return level ? `${level.label} · 效率${level.reference}` : '自定义';
+  }
   let defaultColor = selectedColor;
   let colorUpdatedAt = 0;
   let colorDirty = false;
@@ -171,11 +175,8 @@ export function initPalette(onColorChange) {
       defaultColor = c;
       queueColorSettings();
     }
-    const level = DELIVERY_LEVELS[colors.findIndex(color => color.toLowerCase() === c.toLowerCase())];
-    $('#color-level').textContent = level?.label || '自定义';
-    $('#draw-color-level').textContent = DELIVERY_LEVELS[
-      colors.findIndex(color => color.toLowerCase() === defaultColor.toLowerCase())
-    ]?.label || '自定义';
+    $('#color-level').textContent = colorLevelText(c);
+    $('#draw-color-level').textContent = colorLevelText(defaultColor);
     $('#edit-default-color').style.setProperty('--default-color', c);
     document
       .querySelectorAll('#draw-palette button[data-color], #palette button[data-color]')

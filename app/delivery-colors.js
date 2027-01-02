@@ -1,12 +1,12 @@
 export const DELIVERY_LEVELS = [
-  { label: '特别容易', color: '#ffb800' },
-  { label: '普通', color: '#25865b' },
-  { label: '稍难', color: '#14a6b8' },
-  { label: '较难', color: '#3979d5' },
-  { label: '困难', color: '#9252c7' },
-  { label: '很难', color: '#d14f9b' },
-  { label: '极难', color: '#ff6600' },
-  { label: '最高难度', color: '#d94f45' },
+  { label: '非常容易', color: '#ffb800', reference: '极高' },
+  { label: '比较容易', color: '#25865b', reference: '高' },
+  { label: '容易', color: '#14a6b8', reference: '较高' },
+  { label: '普通', color: '#3979d5', reference: '一般' },
+  { label: '稍难', color: '#9252c7', reference: '偏低' },
+  { label: '困难', color: '#d14f9b', reference: '低' },
+  { label: '很难', color: '#ff6600', reference: '很低' },
+  { label: '非常困难', color: '#d94f45', reference: '极低' },
 ];
 
 const PREVIOUS_DEFAULTS = [
