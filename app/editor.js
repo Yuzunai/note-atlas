@@ -78,6 +78,7 @@ export function initEditor(render, setColor) {
     if (!state.user) return;
     holdEditing();
     $('#title').value = draft.title || '';
+    $('#hide-label').checked = draft.hideLabel === true;
     $('#note').value = draft.note || '';
     setColor(draft.color || selectedColor);
     $('#modal-heading').textContent =
@@ -311,6 +312,7 @@ export function initEditor(render, setColor) {
       ...draft,
       id: draft.id || newId(),
       title,
+      hideLabel: $('#hide-label').checked,
       note: $('#note').value.trim(),
       color: selectedColor,
       coordSystem: 'GCJ02',

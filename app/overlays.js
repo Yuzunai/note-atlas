@@ -111,7 +111,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       const visible = zoom >= minimum;
       if (previousZoom !== undefined && visible === (previousZoom >= minimum)) continue;
       for (const label of labels[type]) {
-        if (type === 'point') label.node.classList.toggle('pin-dot', !visible);
+        if (type === 'point') label.node.classList.toggle('pin-dot', !visible || label.hideLabel);
         else if (visible) label.show();
         else label.hide();
       }
@@ -138,7 +138,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       zIndex: broadcast ? 130 : 120,
       draggable: canMove && editor.mode === 'point',
     });
-    labels.point.push({ marker, node });
+    labels.point.push({ marker, node, hideLabel: item.hideLabel === true });
     const getFocus = () => {
       const target = pointZoomForView(map);
       if (editor.mode === 'point' && map.getZoom() < target) {
@@ -176,6 +176,9 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       fillOpacity: broadcast ? 0.14 : 0.24,
       zIndex: broadcast ? 80 : 90,
     });
+    const getFocus = () => editor.mode === 'point' && getPolygonFocus(path, zoomLevels[item.type].fraction);
+    bindOverlay(polygon, getFocus, open, event => editor.polygonClick(event, item.type, open));
+    if (item.hideLabel === true) return [polygon];
     const position = polygonLabelPosition(item);
     const canDrag = Boolean(open) && editor.mode === 'point';
     const node = document.createElement('div');
@@ -184,8 +187,6 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     node.style.setProperty('--label-color', color);
     if (broadcast) node.classList.add('broadcast-label');
     if (canDrag) node.classList.add('draggable-label');
-    const getFocus = () => editor.mode === 'point' && getPolygonFocus(path, zoomLevels[item.type].fraction);
-    bindOverlay(polygon, getFocus, open, event => editor.polygonClick(event, item.type, open));
     const text = new AMap.Marker({
       content: node,
       position: toMapPoint(position),

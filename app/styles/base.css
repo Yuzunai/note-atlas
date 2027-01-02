@@ -343,6 +343,16 @@ main {
   resize: vertical;
   outline-color: #9ab6a1;
 }
+.sheet .label-visibility {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sheet .label-visibility input {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
 .colors {
   display: flex;
   align-items: center;
