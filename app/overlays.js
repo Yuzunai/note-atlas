@@ -5,6 +5,7 @@ import { itemColor } from './palette.js';
 import { pointZoom, pointZoomForView } from './point-zoom.js';
 import { pointInsideArea } from './geometry.js';
 import { polygonLabelPosition } from './label-position.js';
+import { trackOverlayDrag } from './interaction.js';
 
 const zoomLevels = {
   area: { label: 12, fraction: 1 / 2 },
@@ -155,6 +156,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       target.updatedAt = Date.now();
       persist();
     });
+    if (canMove && editor.mode === 'point') trackOverlayDrag(marker);
     return marker;
   }
 
@@ -214,6 +216,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
           }
         }
       });
+      trackOverlayDrag(text);
     }
     bindOverlay(text, getFocus, open, event => {
       if (editor.mode === item.type) editor.polygonClick(event, item.type, open);

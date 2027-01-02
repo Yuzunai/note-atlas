@@ -3,11 +3,16 @@ import { $ } from './dom.js';
 import { apiRequest } from './api.js';
 import { ensureItems, mergeAnnotations } from './annotations.js';
 import { state, loadLegacyItems } from './state.js';
+import { interactionState, onInteractionIdle } from './interaction.js';
 
 export function initSync(render, palette, migrateCoordinates) {
   let syncTimer = null,
     syncBusy = false,
     syncVersion = 0,
+    savedVersion = 0,
+    polling = false,
+    pollDeferred = false,
+    publicDeferred = false,
     sessionVersion = 0;
   let lastRemoteUpdate = 0,
     lastBroadcastUpdate = 0,
@@ -28,34 +33,52 @@ export function initSync(render, palette, migrateCoordinates) {
   // 写入期间发生的新编辑需要下一次同步，不能被旧响应清掉。
   function scheduleSync() {
     syncVersion++;
+    queueSync();
+  }
+
+  function queueSync(delay = 650) {
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(syncNow, 650);
+    syncTimer = null;
+    if (!state.user || syncBusy || interactionState().active || savedVersion === syncVersion) return;
+    syncTimer = setTimeout(syncNow, delay);
   }
 
   async function syncNow() {
     syncTimer = null;
-    if (!state.user || syncBusy) return;
+    if (!state.user || syncBusy || interactionState().active || savedVersion === syncVersion) return;
     syncBusy = true;
     const session = sessionVersion;
     const sentVersion = syncVersion;
+    const interaction = interactionState().revision;
+    let failed = false;
     $('#sync span').textContent = '正在同步';
     try {
       const result = await apiRequest('/api/sync', 'PUT', { annotations: state.items });
       if (session !== sessionVersion) return;
       lastRemoteUpdate = result.updatedAt;
-      if (sentVersion !== syncVersion) scheduleSync();
-      else $('#sync span').textContent = '已同步';
+      savedVersion = sentVersion;
+      if (sentVersion === syncVersion) $('#sync span').textContent = '已同步';
+      // 写入期间开始的拖动或后续编辑不能被广播重绘打断。
+      if (interactionState().revision !== interaction || sentVersion !== syncVersion) return;
       const publicResult = await apiRequest('/api/public-map', 'GET', undefined, '');
       if (session !== sessionVersion) return;
-      state.broadcasts = ensureItems(publicResult.broadcastAnnotations || []);
-      lastBroadcastUpdate = publicResult.broadcastUpdatedAt || 0;
-      renderRemote();
+      if (interactionState().revision !== interaction || sentVersion !== syncVersion) return;
+      if ((publicResult.broadcastUpdatedAt || 0) > lastBroadcastUpdate) {
+        state.broadcasts = ensureItems(publicResult.broadcastAnnotations || []);
+        lastBroadcastUpdate = publicResult.broadcastUpdatedAt || 0;
+        renderRemote();
+      }
     } catch (error) {
       if (session !== sessionVersion) return;
-      $('#sync span').textContent = '同步待重试';
+      failed = savedVersion !== syncVersion;
+      if (failed) $('#sync span').textContent = '同步待重试';
       console.warn('Sync unavailable:', error.message);
     } finally {
-      if (session === sessionVersion) syncBusy = false;
+      if (session === sessionVersion) {
+        syncBusy = false;
+        if (savedVersion !== syncVersion) queueSync(failed ? 15000 : 650);
+        resumePoll();
+      }
     }
   }
 
@@ -64,6 +87,11 @@ export function initSync(render, palette, migrateCoordinates) {
     clearTimeout(syncTimer);
     syncTimer = null;
     syncBusy = false;
+    syncVersion = 0;
+    savedVersion = 0;
+    polling = false;
+    pollDeferred = false;
+    publicDeferred = false;
     lastRemoteUpdate = 0;
     state.items = [];
   }
@@ -117,23 +145,45 @@ export function initSync(render, palette, migrateCoordinates) {
 
   async function loadPublicMap() {
     const session = sessionVersion;
+    const interaction = interactionState().revision;
+    if (interactionState().active) {
+      publicDeferred = true;
+      return;
+    }
     try {
       const result = await apiRequest('/api/public-map', 'GET', undefined, '');
       if (session !== sessionVersion) return;
+      if (interactionState().revision !== interaction) {
+        publicDeferred = true;
+        resumePoll();
+        return;
+      }
       state.broadcasts = ensureItems(result.broadcastAnnotations || []);
       lastBroadcastUpdate = result.broadcastUpdatedAt || 0;
       render(false);
     } catch {}
   }
 
-  // 拉取更新时跳过有待提交编辑的时段，避免覆盖本机修改。
+  // 请求发出后也要检查编辑版本，避免迟到的响应覆盖拖动结果。
   async function pollUpdates() {
-    if (!state.user || syncBusy || syncTimer) return;
+    if (!state.user) return;
+    if (syncBusy || syncTimer || polling || savedVersion !== syncVersion || interactionState().active) {
+      pollDeferred = true;
+      return;
+    }
+    pollDeferred = false;
+    polling = true;
     const session = sessionVersion;
+    const interaction = interactionState().revision;
+    const version = syncVersion;
     palette.saveColorSettings();
     try {
       const remote = await apiRequest('/api/sync');
       if (session !== sessionVersion) return;
+      if (interactionState().revision !== interaction || version !== syncVersion || syncBusy) {
+        pollDeferred = true;
+        return;
+      }
       palette.acceptRemoteColors(remote);
       const personalChanged = remote.updatedAt > lastRemoteUpdate;
       const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate;
@@ -148,8 +198,27 @@ export function initSync(render, palette, migrateCoordinates) {
         }
         renderRemote();
       }
-    } catch {}
+    } catch {} finally {
+      if (session === sessionVersion) {
+        polling = false;
+        resumePoll();
+      }
+    }
   }
+
+  function resumePoll() {
+    if (interactionState().active || syncBusy || syncTimer || savedVersion !== syncVersion) return;
+    if (publicDeferred) {
+      publicDeferred = false;
+      setTimeout(loadPublicMap, 0);
+    }
+    if (pollDeferred && !polling) setTimeout(pollUpdates, 0);
+  }
+
+  onInteractionIdle(() => {
+    if (savedVersion !== syncVersion) queueSync();
+    resumePoll();
+  });
   setInterval(pollUpdates, 15000);
 
   function renderRemote() {

@@ -8,6 +8,7 @@ import { ask } from '../dialogs.js';
 import { newId, kindLabel } from './annotations.js';
 import { selectedColor } from './palette.js';
 import { hasNestedArea, pointInsideArea } from './geometry.js';
+import { beginInteraction, whenInteractionIdle } from './interaction.js';
 
 export function initEditor(render, setColor) {
   let mode = 'point',
@@ -19,9 +20,21 @@ export function initEditor(render, setColor) {
   let draft = {};
   let editingBroadcast = null;
   let outlinePreview = false;
+  let finishInteraction = null;
+  let broadcastMoves = Promise.resolve();
+
+  function holdEditing() {
+    if (!finishInteraction) finishInteraction = beginInteraction();
+  }
+
+  function releaseEditing() {
+    finishInteraction?.();
+    finishInteraction = null;
+  }
 
   function showEditor() {
     if (!state.user) return;
+    holdEditing();
     $('#title').value = draft.title || '';
     $('#note').value = draft.note || '';
     setColor(draft.color || selectedColor);
@@ -68,19 +81,29 @@ export function initEditor(render, setColor) {
     editingBroadcast = null;
     $('#modal').classList.add('hidden');
     render(false);
+    releaseEditing();
   }
 
-  async function moveBroadcastAnnotation(item, changes) {
+  function moveBroadcastAnnotation(item, changes) {
     if (state.user?.role !== 'admin') return;
-    const replacement = { ...item, ...changes, updatedAt: Date.now() };
-    const annotations = state.broadcasts.map(entry => entry.id === item.id ? replacement : entry);
-    try {
-      await apiRequest('/api/broadcast', 'PUT', { annotations });
-      state.broadcasts = annotations;
-    } catch {
-      status('广播更新失败');
-    }
-    render(false);
+    const user = state.user;
+    const finish = beginInteraction();
+    broadcastMoves = broadcastMoves.then(async () => {
+      if (state.user !== user) return;
+      const annotations = state.broadcasts.map(entry => entry.id === item.id
+        ? { ...entry, ...changes, updatedAt: Date.now() }
+        : entry);
+      try {
+        await apiRequest('/api/broadcast', 'PUT', { annotations });
+        if (state.user === user) state.broadcasts = annotations;
+      } catch {
+        if (state.user === user) {
+          status('广播更新失败');
+          whenInteractionIdle(() => render(false));
+        }
+      }
+    }).finally(finish);
+    return broadcastMoves;
   }
 
   function moveBroadcastPoint(item, event) {
@@ -181,10 +204,12 @@ export function initEditor(render, setColor) {
     vertices = [];
     updatePreview();
     showEditor();
+    setMode('point', true);
   }
 
-  function setMode(newMode) {
+  function setMode(newMode, keepInteraction = false) {
     if (!state.user && newMode !== 'point') return;
+    if (newMode !== 'point') holdEditing();
     cancelMapClick();
     if (mode === 'outline') outline.stop();
     mode = newMode;
@@ -208,6 +233,7 @@ export function initEditor(render, setColor) {
           ? '拖动圆点调整轮廓，点加号插入顶点，选中圆点后可删除。'
           : '点击添加顶点，拖动圆点调整轮廓。至少选 3 个点，再点“完成”。'
       : '登录后可新建和编辑标注；当前为只读浏览。';
+    if (newMode === 'point' && !keepInteraction) releaseEditing();
   }
 
   document.querySelectorAll('.tools button').forEach(button => {
@@ -228,7 +254,7 @@ export function initEditor(render, setColor) {
   };
 
   function returnToEditor() {
-    setMode('point');
+    setMode('point', true);
     $('#modal').classList.remove('hidden');
   }
 
@@ -267,6 +293,7 @@ export function initEditor(render, setColor) {
     draft = {};
     $('#modal').classList.add('hidden');
     render();
+    releaseEditing();
   };
 
   $('#delete').onclick = async () => {
@@ -286,6 +313,7 @@ export function initEditor(render, setColor) {
     draft = {};
     $('#modal').classList.add('hidden');
     render();
+    releaseEditing();
   };
 
   function closeEditor() {
@@ -299,6 +327,7 @@ export function initEditor(render, setColor) {
     $('#title').value = '';
     $('#note').value = '';
     $('#modal').classList.add('hidden');
+    releaseEditing();
   }
 
   $('#close').onclick = closeEditor;
