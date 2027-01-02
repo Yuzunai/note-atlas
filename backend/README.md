@@ -108,7 +108,7 @@ go build -trimpath -o note-atlas .
 - `POST /api/admin/auth/refresh`
 - `POST /api/admin/auth/logout`
 - `/api/admin/*`（仅后台管理员）
-- `GET /api/annotations?page=1&pageSize=10&q=关键词`（登录后查询标注列表，页码从 1 开始，每页最多 100 条。按标题、备注和类型搜索，返回 `items`、`page` 和 `total`。每项含 ID、标题、备注、颜色和类型，管理员还可查看未与个人标注重复的广播，广播项带 `broadcast: true`）
+- `GET /api/annotations?page=1&pageSize=10&q=关键词`（登录后查询标注列表，页码从 1 开始，每页最多 100 条。按标题、备注和类型搜索，返回 `items`、`page` 和 `total`。每项含 ID、标题、备注、颜色和类型，管理员还可查看未与个人标注重复的广播，广播项带 `broadcast: true`。可传入地图版本 `updatedAt` 和管理员广播版本 `broadcastUpdatedAt`，版本不匹配时返回 409）
 - `GET /api/sync`（可传入 `updatedAt`、`broadcastUpdatedAt` 和 `colorUpdatedAt`，版本相同的部分只返回版本号。公开地图也支持 `broadcastUpdatedAt`）
 - `PUT /api/sync`
 - `GET /api/amap-config`

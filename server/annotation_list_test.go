@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -71,6 +72,23 @@ func TestAnnotationList(t *testing.T) {
 	list(admin, "", 2, 1)
 	save(`{"annotations":[]}`, writeBroadcastAnnotations)
 	list(admin, "", 1, 1)
+	var batch []map[string]any
+	for i := 0; i < 105; i++ {
+		batch = append(batch, map[string]any{"id": strconv.Itoa(i), "title": "批量", "latlng": []int{1, 2}})
+	}
+	body, err := json.Marshal(map[string]any{"annotations": batch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(string(body), writeMap)
+	if items := list(ordinary, "page=11", 105, 11); len(items) != 5 {
+		t.Fatal(items)
+	}
+	w := httptest.NewRecorder()
+	readAnnotationList(w, httptest.NewRequest(http.MethodGet, "/api/annotations?updatedAt=1", nil), admin)
+	if w.Code != http.StatusConflict {
+		t.Fatal(w.Body.String())
+	}
 	for _, query := range []string{"page=-1", "pageSize=101", "pageSize=0", "page=x"} {
 		w := httptest.NewRecorder()
 		readAnnotationList(w, httptest.NewRequest(http.MethodGet, "/api/annotations?"+query, nil), admin)

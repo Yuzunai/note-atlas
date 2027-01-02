@@ -2,10 +2,13 @@ package noteatlas
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 )
+
+var errListVersion = errors.New("标注版本已变化")
 
 type annotationPage struct {
 	Items []annotationSummary `json:"items"`
@@ -28,6 +31,10 @@ func readAnnotationList(w http.ResponseWriter, r *http.Request, current user) {
 		return
 	}
 	result, err := queryAnnotationPage(r, current, strings.TrimSpace(params.Get("q")), page, size)
+	if err == errListVersion {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "标注版本已变化"})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "读取标注列表失败"})
 		return
@@ -57,8 +64,24 @@ func queryAnnotationPage(r *http.Request, current user, search string, page, siz
 		return result, err
 	}
 	defer tx.Rollback()
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*)"+where, args...).Scan(&result.Total); err != nil {
+	// 同一次查询检查总数和地图版本，避免摘要与客户端的完整标注错位。
+	count := "SELECT COUNT(*), COALESCE((SELECT updated_at FROM user_maps WHERE user_id=? AND deleted_at=0),0)"
+	countArgs := append([]any{current.ID}, args...)
+	var updated, broadcast int64
+	dest := []any{&result.Total, &updated}
+	if current.Role == "admin" {
+		count += ", COALESCE((SELECT updated_at FROM broadcast_maps WHERE id=1 AND deleted_at=0),0)"
+		dest = append(dest, &broadcast)
+	}
+	if err = tx.QueryRowContext(ctx, count+where, countArgs...).Scan(dest...); err != nil {
 		return result, err
+	}
+	params := r.URL.Query()
+	if version := knownVersion(params, "updatedAt"); version >= 0 && version != updated {
+		return result, errListVersion
+	}
+	if version := knownVersion(params, "broadcastUpdatedAt"); current.Role == "admin" && version >= 0 && version != broadcast {
+		return result, errListVersion
 	}
 	result.Page = min(page, max(1, (result.Total+size-1)/size))
 	order := " ORDER BY a.position"

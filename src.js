@@ -23,7 +23,7 @@ const avatar = initAvatar();
 const { drawer, setDrawerState } = initDrawer();
 const editor = initEditor(render, color => palette.setColor(color), (point, zoom) => mapLocation.focusMap(point, zoom));
 const palette = initPalette(editor.refreshPreviewColor);
-const sync = initSync(render, palette, migrateCoordinates);
+const sync = initSync(render, palette, migrateCoordinates, () => renderList());
 const mapLocation = initLocation(drawer, avatar.attachLocationAvatar);
 const { renderOverlays, getOverlays, updateLabels, bindGestures } = initOverlays(editor, sync.persist, mapLocation);
 const { focusAnnotation } = initNavigation(setDrawerState, getOverlays);
@@ -32,17 +32,18 @@ const { renderList, updatePublishAccess } = initList({
   editor,
   focusAnnotation,
   loadPublicMap: sync.loadPublicMap,
+  listVersions: sync.listVersions,
 });
 const auth = initAuth({ render, sync, palette, avatar, editor, updatePublishAccess });
 const mapStyle = initTheme();
 initFileActions(render, getOverlays);
 
-// 搜索、分页和切换工具只改变视图，调用 render(false) 跳过持久化。
+// 先标记待同步的本地修改，列表才能立即显示最新内容。
 function render(save = true) {
   if (!map) return;
   renderOverlays();
-  renderList();
   if (save) sync.persist();
+  renderList();
 }
 
 async function start() {

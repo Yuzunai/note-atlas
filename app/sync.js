@@ -5,7 +5,7 @@ import { ensureItems, mergeAnnotations } from './annotations.js';
 import { state, loadLegacyItems } from './state.js';
 import { interactionState, onInteractionIdle } from './interaction.js';
 
-export function initSync(render, palette, migrateCoordinates) {
+export function initSync(render, palette, migrateCoordinates, refreshList = () => {}) {
   let syncTimer = null,
     syncBusy = false,
     syncVersion = 0,
@@ -16,7 +16,9 @@ export function initSync(render, palette, migrateCoordinates) {
     sessionVersion = 0;
   let lastRemoteUpdate = 0,
     lastBroadcastUpdate = 0,
-    applyingRemote = false;
+    applyingRemote = false,
+    initialSnapshot = null,
+    restored = false;
 
   function accountDataKey() {
     return `note-atlas-v3:user:${encodeURIComponent(state.user.username)}`;
@@ -57,7 +59,11 @@ export function initSync(render, palette, migrateCoordinates) {
       if (session !== sessionVersion) return;
       lastRemoteUpdate = result.updatedAt;
       savedVersion = sentVersion;
-      if (sentVersion === syncVersion) $('#sync span').textContent = '已同步';
+      if (sentVersion === syncVersion) {
+        $('#sync span').textContent = '已同步';
+        restored = true;
+        refreshList();
+      }
       // 写入期间开始的拖动或后续编辑不能被广播重绘打断。
       if (interactionState().revision !== interaction || sentVersion !== syncVersion) return;
       const publicUrl = lastBroadcastUpdate
@@ -96,11 +102,14 @@ export function initSync(render, palette, migrateCoordinates) {
     pollDeferred = false;
     publicDeferred = false;
     lastRemoteUpdate = 0;
+    restored = false;
     state.items = [];
   }
 
   async function restoreAccountData() {
     const session = sessionVersion;
+    restored = false;
+    initialSnapshot = null;
     // 本机旧数据仅允许首个登录账号认领，之后按账号分别缓存。
     const storageKey = accountDataKey();
     const cached = readStorage(storageKey);
@@ -135,6 +144,8 @@ export function initSync(render, palette, migrateCoordinates) {
           ? mergeAnnotations(state.items, ensureItems(remote.annotations))
           : ensureItems(remote.annotations);
       }
+      initialSnapshot = JSON.stringify(remote.annotations);
+      restored = true;
     } catch (error) {
       if (session !== sessionVersion) return;
       if (error.message.includes('登录已失效')) throw error;
@@ -142,8 +153,11 @@ export function initSync(render, palette, migrateCoordinates) {
   }
 
   function finishInitialSync() {
-    if (!lastRemoteUpdate && state.items.length) scheduleSync();
+    const snapshot = JSON.stringify(state.items);
+    localStorage.setItem(accountDataKey(), snapshot);
+    if (state.items.length && initialSnapshot !== snapshot) scheduleSync();
     else $('#sync span').textContent = '已同步';
+    initialSnapshot = null;
   }
 
   async function loadPublicMap() {
@@ -193,6 +207,7 @@ export function initSync(render, palette, migrateCoordinates) {
         return;
       }
       palette.acceptRemoteColors(remote);
+      restored = true;
       const personalChanged = remote.updatedAt > lastRemoteUpdate;
       const broadcastChanged = (remote.broadcastUpdatedAt || 0) > lastBroadcastUpdate;
       if (personalChanged || broadcastChanged) {
@@ -239,5 +254,12 @@ export function initSync(render, palette, migrateCoordinates) {
     }
   }
 
-  return { persist, restoreAccountData, finishInitialSync, resetSession, loadPublicMap };
+  function listVersions() {
+    if (!restored || savedVersion !== syncVersion) return null;
+    const versions = { updatedAt: lastRemoteUpdate };
+    if (state.user?.role === 'admin') versions.broadcastUpdatedAt = lastBroadcastUpdate;
+    return versions;
+  }
+
+  return { persist, restoreAccountData, finishInitialSync, resetSession, loadPublicMap, listVersions };
 }

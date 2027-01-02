@@ -52,9 +52,9 @@ export function initAuth({ render, sync, palette, avatar, editor, updatePublishA
     if (state.user !== result.user) return;
     updateAccessMode();
     $('#auth-message').textContent = '';
-    render();
-    scheduleSessionRefresh();
     sync.finishInitialSync();
+    render(false);
+    scheduleSessionRefresh();
   }
 
   function forgetSession() {

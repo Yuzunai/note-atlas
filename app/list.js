@@ -5,12 +5,16 @@ import { state } from './state.js';
 import { itemTitle, kindLabel, matchesAnnotation } from './annotations.js';
 import { itemColor } from './palette.js';
 
-export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
+export function initList({ render, editor, focusAnnotation, loadPublicMap, listVersions }) {
   let deleteSelecting = false;
   const selectedDelete = new Set();
   let listQuery = '';
   const PAGE_SIZE = 10;
   let listPage = 1;
+  let requestId = 0;
+  let searchTimer;
+  let visibleRows = [];
+  let selectionIds = [];
   let broadcastSelecting = false;
   const selectedBroadcast = new Set();
 
@@ -28,16 +32,16 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
 
   $('#page-prev').onclick = () => {
     listPage--;
-    render(false);
+    renderList();
   };
 
   $('#page-next').onclick = () => {
     listPage++;
-    render(false);
+    renderList();
   };
 
   function updateSelectAll() {
-    const ids = filteredRows().map(row => row.item.id);
+    const ids = selectionIds;
     const selection = deleteSelecting ? selectedDelete : selectedBroadcast;
     const count = ids.filter(id => selection.has(id)).length;
     $('#select-all-label').hidden = !(deleteSelecting || broadcastSelecting);
@@ -49,15 +53,18 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
   $('#list-search').oninput = event => {
     listQuery = event.target.value.trim().toLowerCase();
     listPage = 1;
-    render(false);
+    requestId++;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderList, 200);
   };
 
   $('#select-all').onchange = event => {
     const selection = deleteSelecting ? selectedDelete : selectedBroadcast;
-    filteredRows().forEach(({ item }) =>
-      event.target.checked ? selection.add(item.id) : selection.delete(item.id)
-    );
-    render(false);
+    for (const id of selectionIds) {
+      if (event.target.checked) selection.add(id);
+      else selection.delete(id);
+    }
+    drawRows();
   };
 
   function renderRow({ item, index }) {
@@ -75,19 +82,62 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
     </article>`;
   }
 
-  function renderList() {
-    $('#count').textContent = state.items.length;
+  function showLocalPage() {
     const rows = filteredRows();
     const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     listPage = Math.min(listPage, pages);
+    visibleRows = rows.slice((listPage - 1) * PAGE_SIZE, listPage * PAGE_SIZE);
+    showPage(pages);
+  }
+
+  async function renderList() {
+    clearTimeout(searchTimer);
+    const request = ++requestId;
+    const user = state.user;
+    $('#count').textContent = state.items.length;
+    const versions = user && listVersions();
+    if (!versions) {
+      showLocalPage();
+      return;
+    }
+    const params = new URLSearchParams({ page: listPage, pageSize: PAGE_SIZE, q: listQuery, ...versions });
+    try {
+      const result = await apiRequest(`/api/annotations?${params}`);
+      if (request !== requestId || state.user !== user) return;
+      // 摘要用于展示，定位和编辑通过 ID 找回地图中的完整标注。
+      const rows = result.items.map(item => {
+        const source = item.broadcast ? state.broadcasts : state.items;
+        const index = source.findIndex(entry => entry.id === item.id);
+        if (index < 0) return null;
+        return { item, index: item.broadcast ? -index - 1 : index };
+      });
+      if (rows.includes(null)) {
+        showLocalPage();
+        return;
+      }
+      listPage = result.page;
+      visibleRows = rows;
+      showPage(Math.max(1, Math.ceil(result.total / PAGE_SIZE)));
+    } catch {
+      // 离线或其他设备刚更新时，继续显示与当前地图一致的本地结果。
+      if (request === requestId && state.user === user) showLocalPage();
+    }
+  }
+
+  function showPage(pages) {
+    selectionIds = deleteSelecting || broadcastSelecting
+      ? filteredRows().map(row => row.item.id)
+      : [];
+
     $('#page-info').textContent = `${listPage} / ${pages}`;
     $('#page-prev').disabled = listPage <= 1;
     $('#page-next').disabled = listPage >= pages;
+    drawRows();
+  }
+
+  function drawRows() {
     $('#list').innerHTML =
-      rows
-        .slice((listPage - 1) * PAGE_SIZE, listPage * PAGE_SIZE)
-        .map(renderRow)
-        .join('') || '<div class="empty">没有匹配的标注。</div>';
+      visibleRows.map(renderRow).join('') || '<div class="empty">没有匹配的标注。</div>';
     document.querySelectorAll('#list article').forEach(el => {
       const i = +el.dataset.i;
       const item = i >= 0 ? state.items[i] : state.broadcasts[-i - 1];
@@ -103,6 +153,8 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
         check.onclick = e => e.stopPropagation();
       }
       el.onclick = e => {
+        // 等待新页时，其他设备可能已调整原列表的顺序。
+        if (item !== (i >= 0 ? state.items[i] : state.broadcasts[-i - 1])) return;
         if (e.target.closest('.row-edit')) {
           if (i >= 0) editor.openEditor(i);
           else editor.openBroadcastEditor(item);
@@ -118,7 +170,6 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
     deleteSelecting = false;
     selectedDelete.clear();
     updatePublishAccess();
-    render(false);
   }
 
   $('#batch-delete').onclick = () => {
@@ -126,10 +177,13 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
     deleteSelecting = true;
     selectedDelete.clear();
     updatePublishAccess();
-    render(false);
+    renderList();
   };
 
-  $('#cancel-delete').onclick = endDeleteSelection;
+  $('#cancel-delete').onclick = () => {
+    endDeleteSelection();
+    renderList();
+  };
   $('#confirm-delete').onclick = async () => {
     if (!state.user || !deleteSelecting || !selectedDelete.size) return;
     if (!(await ask(`删除所选 ${selectedDelete.size} 条标注？已广播的标注也会移除。`))) return;
@@ -170,7 +224,7 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
     broadcastSelecting = false;
     selectedBroadcast.clear();
     updatePublishAccess();
-    render();
+    renderList();
   }
 
   $('#publish-map').onclick = () => {
@@ -179,7 +233,7 @@ export function initList({ render, editor, focusAnnotation, loadPublicMap }) {
     selectedBroadcast.clear();
     state.broadcasts.forEach(item => selectedBroadcast.add(item.id));
     updatePublishAccess();
-    render();
+    renderList();
   };
 
   $('#cancel-broadcast').onclick = endBroadcastSelection;
