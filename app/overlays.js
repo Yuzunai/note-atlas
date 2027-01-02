@@ -21,6 +21,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
   let previousZoom;
   let pressTimer;
   let editedByGesture = false;
+  let focusedByGesture = false;
 
   function cancelPress() {
     clearTimeout(pressTimer);
@@ -32,6 +33,8 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     const startGesture = () => {
       cancelPress();
       editedByGesture = false;
+      focusedByGesture = false;
+      editor.setOverlayGesture(false);
     };
     container.addEventListener('pointerdown', startGesture, true);
     container.addEventListener('touchstart', startGesture, true);
@@ -54,6 +57,7 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
       open();
     };
     overlay.on('touchstart', event => {
+      editor.setOverlayGesture(true);
       const touches = event.originEvent?.touches;
       if (touches && touches.length !== 1) return;
       if (open && editor.mode === 'point') {
@@ -66,15 +70,20 @@ export function initOverlays(editor, persist, { focusMap, getPolygonFocus }) {
     overlay.on('touchmove', cancelPress);
     overlay.on('touchend', cancelPress);
     overlay.on('mousedown', event => {
+      editor.setOverlayGesture(true);
       // 高德文字标签通过 mousedown 提供鼠标右键。
       if (event.originEvent?.button === 2) edit(event);
     });
     overlay.on('rightclick', edit);
     overlay.on('click', event => {
-      if (editedByGesture) return;
+      // 移动端同一次触摸可能先后触发覆盖物和底图单击，放大后还可能补发一次点击。
+      editor.setOverlayGesture(true);
+      if (editedByGesture || focusedByGesture) return;
       const focus = getFocus();
-      if (focus) focus();
-      else click(event);
+      if (focus) {
+        focusedByGesture = true;
+        focus();
+      } else click(event);
     });
   }
 

@@ -281,17 +281,26 @@ export function initEditor(render, setColor) {
     if (mode !== 'point' && vertices.length) updatePreview();
   }
 
+  let mapClickTimer = null;
+  let overlayGesture = false;
+
+  function cancelMapClick() {
+    clearTimeout(mapClickTimer);
+    mapClickTimer = null;
+  }
+
+  function setOverlayGesture(active) {
+    overlayGesture = active;
+    if (active) cancelMapClick();
+  }
+
   function bindMapClicks() {
     // 延迟单击动作，给高德的双击缩放事件留出取消标注的机会。
-    let mapClickTimer = null;
-    const cancelMapClick = () => {
-      clearTimeout(mapClickTimer);
-      mapClickTimer = null;
-    };
     map.on('dblclick', cancelMapClick);
     map.on('zoomstart', cancelMapClick);
     map.on('click', e => {
       cancelMapClick();
+      if (overlayGesture) return;
       if (!state.user || !$('#modal').classList.contains('hidden')) return;
       mapClickTimer = setTimeout(() => {
         mapClickTimer = null;
@@ -312,6 +321,7 @@ export function initEditor(render, setColor) {
     setMode,
     refreshPreviewColor,
     bindMapClicks,
+    setOverlayGesture,
     get mode() {
       return mode;
     },
