@@ -1,5 +1,6 @@
 import { $, status } from './dom.js';
-import { map, AMap } from './amap.js';
+import { map } from './amap.js';
+import { createDrawingPreview } from './drawing-preview.js';
 import { state } from './state.js';
 import { apiRequest } from './api.js';
 import { ask } from '../dialogs.js';
@@ -10,8 +11,8 @@ import { hasNestedArea } from './geometry.js';
 export function initEditor(render, setColor) {
   let mode = 'point',
     editing = -1,
-    vertices = [],
-    preview = null;
+    vertices = [];
+  const preview = createDrawingPreview();
   // 个人标注使用数组下标，广播使用 ID。草稿只在保存后写回。
   let draft = {};
   let editingBroadcast = null;
@@ -131,38 +132,9 @@ export function initEditor(render, setColor) {
     if (mode === 'point') open?.();
   }
 
-  function removePreview() {
-    if (preview && map) map.remove(preview);
-    preview = null;
-  }
-
   function updatePreview() {
-    removePreview();
-    if (!vertices.length) {
-      $('#drawhint').textContent = '点击地图添加顶点';
-      return;
-    }
-    const path = vertices.map(p => [p[1], p[0]]);
-    preview =
-      vertices.length > 2
-        ? new AMap.Polygon({
-            path,
-            clickable: false,
-            strokeColor: selectedColor,
-            strokeWeight: 2,
-            strokeStyle: 'dashed',
-            fillColor: selectedColor,
-            fillOpacity: 0.13,
-          })
-        : new AMap.Polyline({
-            path,
-            clickable: false,
-            strokeColor: selectedColor,
-            strokeWeight: 2,
-            strokeStyle: 'dashed',
-          });
-    map.add(preview);
-    $('#drawhint').textContent = `已选 ${vertices.length} 个点`;
+    preview.update(vertices);
+    $('#drawhint').textContent = vertices.length ? `已选 ${vertices.length} 个点` : '点击地图添加顶点';
   }
 
   function finishDrawing() {
@@ -184,8 +156,7 @@ export function initEditor(render, setColor) {
     };
     editing = -1;
     vertices = [];
-    removePreview();
-    $('#drawhint').textContent = '点击地图添加顶点';
+    updatePreview();
     showEditor();
   }
 
@@ -194,7 +165,7 @@ export function initEditor(render, setColor) {
     cancelMapClick();
     mode = newMode;
     vertices = [];
-    removePreview();
+    updatePreview();
     document
       .querySelectorAll('.tools button')
       .forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
@@ -207,9 +178,7 @@ export function initEditor(render, setColor) {
     $('#hint').textContent = state.user
       ? mode === 'point'
         ? '点击地图放置点位；可自定义显示文字、颜色和备注。'
-        : mode === 'area'
-          ? '逐点勾勒区域边界，至少 3 个点，再点“完成”。'
-          : '逐点勾勒楼栋外轮廓，至少 3 个点，再点“完成”。'
+        : '点击添加顶点，拖动圆点调整轮廓。至少选 3 个点，再点“完成”。'
       : '登录后可新建和编辑标注；当前为只读浏览。';
   }
 
@@ -300,7 +269,11 @@ export function initEditor(render, setColor) {
 
   function bindMapClicks() {
     // 仅地点模式需要等待双击缩放，绘制时每次点击都立即落点。
-    map.on('dblclick', cancelMapClick);
+    map.on('dblclick', event => {
+      cancelMapClick();
+      // 桌面端快速连点时，高德可能只为第二次点击发送 dblclick。
+      if (!overlayGesture && mode !== 'point') addDrawingVertex(event);
+    });
     map.on('zoomstart', cancelMapClick);
     map.on('click', e => {
       cancelMapClick();

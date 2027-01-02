@@ -23,6 +23,27 @@
   border-radius: 7px;
   font-size: 11px;
 }
+.drawing-vertex {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.drawing-vertex::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--vertex-color);
+  box-shadow: 0 1px 5px #1a251d77;
+}
+.drawing-vertex:active {
+  cursor: grabbing;
+}
 .drawbar {
   position: absolute;
   z-index: 550;
